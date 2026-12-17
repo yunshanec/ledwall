@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LED Wall Studio</title>
+<style>
+  :root{
+    --bg:#06090f; --panel:#111824; --panel2:#0b121c; --line:rgba(130,170,210,.15);
+    --text:#e8eef7; --muted:#8b99ac; --cyan:#38e1ff; --pink:#ff4fd8; --green:#4be38b; --amber:#ffbf47;
+    --radius:16px; --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; min-height:100%; color:var(--text);
+    font-family:system-ui,"Segoe UI","Microsoft YaHei",sans-serif;
+    background:
+      radial-gradient(900px 500px at 12% -10%, rgba(56,225,255,.10), transparent 60%),
+      radial-gradient(900px 600px at 95% 0%, rgba(255,79,216,.09), transparent 60%),
+      radial-gradient(1000px 800px at 50% 120%, rgba(40,80,160,.12), transparent 60%),
+      var(--bg);
+    background-attachment:fixed;
+  }
+  header{
+    max-width:1320px; margin:0 auto; padding:22px 26px 14px;
+    display:flex; align-items:center; justify-content:space-between; gap:18px; flex-wrap:wrap;
+  }
+  .brand{display:flex; align-items:center; gap:14px}
+  .logo{
+    width:44px;height:44px;border-radius:12px; display:grid;place-items:center;
+    background:linear-gradient(135deg, var(--cyan), #7c7bff 55%, var(--pink));
+    color:#061019; font-size:24px; font-weight:800; box-shadow:0 0 30px rgba(56,225,255,.25);
+  }
+  h1{margin:0;font-size:19px;letter-spacing:3.5px;font-weight:800}
+  .sub{margin-top:4px;color:var(--muted);font-size:12px;letter-spacing:.5px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap}
+  .chip{
+    display:inline-flex;align-items:center;gap:8px;padding:7px 13px;border-radius:999px;
+    background:rgba(18,27,40,.85);border:1px solid var(--line);font-size:12px;color:#b9c7d9;
+    font-family:var(--mono);white-space:nowrap;
+  }
+  .chip .dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green)}
+  .chip.off .dot{background:#ff5d6c;box-shadow:0 0 10px #ff5d6c}
+  .chip b{color:var(--text)}
+  main{max-width:1320px;margin:0 auto;padding:8px 26px 28px;display:grid;grid-template-columns:minmax(330px,.92fr) minmax(440px,1.35fr);gap:18px;align-items:start}
+  .col{display:flex;flex-direction:column;gap:18px;min-width:0}
+  .card{
+    background:linear-gradient(180deg, rgba(23,32,46,.94), rgba(12,18,28,.94));
+    border:1px solid var(--line);border-radius:var(--radius);padding:18px;
+    box-shadow:0 18px 40px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.04);
+  }
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+  .card-head h2{margin:0;font-size:14px;letter-spacing:1.6px;font-weight:700;color:#d7e4f3}
+  .hint{font-size:11px;color:var(--muted)}
+  .hint.warn{color:var(--amber)}
+  .now .label{font-size:11px;letter-spacing:2px;color:var(--muted)}
+  .now .track{margin-top:7px;font-size:19px;font-weight:650;line-height:1.35;word-break:break-all}
+  .loadhint{min-height:18px;margin-top:5px;font-size:12px;color:var(--cyan)}
+  .loadhint.err{color:#ff8792}
+  .progress-row{margin-top:18px}
+  input[type=range]{width:100%;accent-color:var(--cyan);cursor:pointer}
+  #seek{height:22px}
+  .times{display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;color:var(--muted);margin-top:2px}
+  .transport{display:flex;align-items:center;gap:12px;margin-top:12px}
+  .icon-btn{
+    width:48px;height:48px;border-radius:14px;border:1px solid var(--line);cursor:pointer;
+    background:linear-gradient(180deg,#182335,#101927);color:var(--text);font-size:18px;line-height:1;
+    display:grid;place-items:center;transition:.15s;
+  }
+  .icon-btn:hover{border-color:rgba(56,225,255,.55);transform:translateY(-1px)}
+  .icon-btn:active{transform:translateY(0)}
+  .icon-btn.primary{background:linear-gradient(135deg, rgba(56,225,255,.95), rgba(124,123,255,.95));color:#051018;border-color:transparent;box-shadow:0 8px 26px rgba(56,225,255,.25)}
+  .icon-btn:disabled{opacity:.4;cursor:not-allowed;transform:none}
+  .switch{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#b9c7d9;margin-left:auto;cursor:pointer;user-select:none}
+  .switch input,.tog input{accent-color:var(--cyan);width:16px;height:16px}
+  .btn{
+    border:1px solid var(--line);background:#141e2d;color:var(--text);border-radius:10px;
+    padding:8px 14px;font-size:13px;cursor:pointer;font-family:inherit;transition:.15s;
+  }
+  .btn:hover{border-color:rgba(56,225,255,.5)}
+  .btn.primary{background:linear-gradient(135deg, rgba(56,225,255,.18), rgba(255,79,216,.14));border-color:rgba(56,225,255,.4)}
+  .head-actions{display:flex;gap:8px}
+  .drop{
+    border:1px dashed rgba(130,170,210,.32);border-radius:12px;padding:12px;text-align:center;
+    font-size:12px;color:var(--muted);margin-bottom:12px;transition:.15s;
+  }
+  .drop.over{border-color:var(--cyan);background:rgba(56,225,255,.07);color:#cfe9f7}
+  .tracks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:340px;overflow:auto}
+  .tracks li button{
+    width:100%;display:flex;align-items:center;gap:10px;text-align:left;cursor:pointer;
+    background:transparent;border:1px solid transparent;border-radius:11px;padding:9px 10px;color:var(--text);
+    font-family:inherit;font-size:13px;transition:.12s;
+  }
+  .tracks li button:hover{background:rgba(56,225,255,.07);border-color:rgba(56,225,255,.2)}
+  .tracks li button.active{background:linear-gradient(90deg, rgba(56,225,255,.16), rgba(56,225,255,.02));border-color:rgba(56,225,255,.4)}
+  .tracks .tname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
+  .tracks .tmeta{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap}
+  .tracks .tflag{font-size:10px;color:var(--cyan);letter-spacing:1px}
+  .effects{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .effect-card{
+    display:flex;flex-direction:column;gap:7px;text-align:left;cursor:pointer;color:var(--text);
+    background:#0c131e;border:1px solid var(--line);border-radius:12px;padding:8px;font-family:inherit;
+    transition:.15s;
+  }
+  .effect-card:hover{border-color:rgba(56,225,255,.45);transform:translateY(-1px)}
+  .effect-card.active{border-color:var(--cyan);box-shadow:0 0 0 1px rgba(56,225,255,.5), 0 0 22px rgba(56,225,255,.14)}
+  .effect-card .thumb{display:block;width:100%;aspect-ratio:4/1;object-fit:cover;border-radius:7px;background:#000;image-rendering:pixelated}
+  .effect-name{font-size:13px;font-weight:650}
+  .effect-desc{font-size:11px;line-height:1.45;color:var(--muted)}
+  .palettes{display:flex;flex-wrap:wrap;gap:10px}
+  .palette{
+    display:flex;flex-direction:column;align-items:center;gap:6px;background:transparent;border:0;cursor:pointer;
+    color:var(--muted);font-family:inherit;font-size:11px;padding:0;
+  }
+  .palette .swatch{width:74px;height:30px;border-radius:9px;border:1px solid rgba(255,255,255,.12);box-shadow:inset 0 0 12px rgba(0,0,0,.35);display:block;transition:.15s}
+  .palette:hover .swatch{transform:translateY(-1px)}
+  .palette.active .swatch{outline:2px solid var(--cyan);outline-offset:2px}
+  .palette.active{color:#d9ecf7}
+  .param{margin-bottom:16px}
+  .param:last-child{margin-bottom:0}
+  .param-title{font-size:12px;color:#b9c7d9;margin-bottom:8px}
+  .seg{display:flex;background:#0b121c;border:1px solid var(--line);border-radius:11px;padding:3px;gap:3px}
+  .seg button{
+    flex:1;padding:7px 8px;border-radius:8px;border:0;background:transparent;color:var(--muted);
+    cursor:pointer;font-family:inherit;font-size:12px;transition:.12s;
+  }
+  .seg button:hover{color:var(--text)}
+  .seg button.active{background:linear-gradient(180deg, rgba(56,225,255,.22), rgba(56,225,255,.08));color:#e6f9ff;box-shadow:inset 0 0 0 1px rgba(56,225,255,.28)}
+  .slider-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:16px}
+  .slider{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#b9c7d9}
+  .slider b{color:var(--cyan);font-family:var(--mono);font-weight:600}
+  .toggles{display:flex;flex-wrap:wrap;gap:10px 18px}
+  .tog{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:#b9c7d9;cursor:pointer;user-select:none}
+  footer{max-width:1320px;margin:0 auto;padding:0 26px 30px;color:#6c7b90;font-size:11px;line-height:1.8}
+  #toast{
+    position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);opacity:0;pointer-events:none;
+    background:#162233;border:1px solid var(--line);border-radius:12px;padding:10px 16px;font-size:13px;
+    box-shadow:0 14px 40px rgba(0,0,0,.45);transition:.2s;z-index:99;max-width:90vw;
+  }
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  @media (max-width:980px){
+    main{grid-template-columns:1fr}
+    h1{font-size:17px;letter-spacing:2px}
+    .slider-grid{grid-template-columns:1fr}
+  }
+  @media (max-width:560px){
+    header{padding:16px}
+    main{padding:4px 12px 20px}
+    footer{padding:0 14px 22px}
+    .card{padding:14px}
+    .effects{grid-template-columns:repeat(2,1fr)}
+    .chip{font-size:11px;padding:6px 10px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">▦</div>
+    <div>
+      <h1>LED WALL STUDIO</h1>
+      <div class="sub">256×64 · Colorlight 5A-75E · 在线律动控制台</div>
+    </div>
+  </div>
+  <div class="chips">
+    <span class="chip off" id="chip-board"><i class="dot"></i><span id="chip-board-text">连接中</span></span>
+    <span class="chip" id="chip-refresh">刷新率 <b>—</b> Hz</span>
+    <span class="chip" id="chip-fps">推流 <b>—</b> fps</span>
+  </div>
+</header>
+
+<main>
+  <div class="col">
+    <section class="card player">
+      <div class="now">
+        <div class="label">正在播放</div>
+        <div class="track" id="now-track">—</div>
+        <div class="loadhint" id="load-hint"></div>
+      </div>
+      <div class="progress-row">
+        <input type="range" id="seek" min="0" max="1000" value="0" step="1">
+        <div class="times"><span id="t-cur">0:00</span><span id="t-dur">0:00</span></div>
+      </div>
+      <div class="transport">
+        <button class="icon-btn primary" id="play" title="播放 / 暂停">▶</button>
+        <button class="icon-btn" id="restart" title="从头播放">↺</button>
+        <label class="switch"><input type="checkbox" id="loop" checked><span>循环播放</span></label>
+      </div>
+    </section>
+
+    <section class="card library">
+      <div class="card-head">
+        <h2>音乐库</h2>
+        <div class="head-actions">
+          <label class="btn primary">上传音乐<input type="file" id="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg,.opus,.aac" multiple hidden></label>
+          <button class="btn" id="refresh">刷新</button>
+        </div>
+      </div>
+      <div class="drop" id="drop">把音乐文件拖到这里，或点击“上传音乐”</div>
+      <ul class="tracks" id="tracks"></ul>
+    </section>
+  </div>
+
+  <div class="col">
+    <section class="card">
+      <div class="card-head"><h2>律动效果</h2><span class="hint">点击即可实时切换</span></div>
+      <div class="effects" id="effects"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>调色板</h2><span class="hint" id="palette-hint"></span></div>
+      <div class="palettes" id="palettes"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>参数</h2><span class="hint">实时生效</span></div>
+      <div class="params">
+        <div class="param">
+          <div class="param-title">频谱柱数量</div>
+          <div class="seg" id="seg-bands"></div>
+        </div>
+        <div class="param">
+          <div class="param-title">频率刻度</div>
+          <div class="seg" id="seg-scale"></div>
+        </div>
+        <div class="slider-grid">
+          <label class="slider"><span>灵敏度 <b id="val-gain">1.0</b>×</span><input type="range" id="gain" min="0.5" max="2" step="0.05" value="1"></label>
+          <label class="slider"><span>拖尾 <b id="val-trail">0</b>%</span><input type="range" id="trail" min="0" max="100" step="1" value="0"></label>
+          <label class="slider"><span>亮度 <b id="val-brightness">100</b>%</span><input type="range" id="brightness" min="20" max="100" step="5" value="100"></label>
+        </div>
+        <div class="toggles">
+          <label class="tog"><input type="checkbox" id="peaks" checked><span>峰值点</span></label>
+          <label class="tog"><input type="checkbox" id="wave_overlay" checked><span>波形叠加</span></label>
+          <label class="tog"><input type="checkbox" id="particles" checked><span>星点粒子</span></label>
+          <label class="tog"><input type="checkbox" id="topline" checked><span>顶部彩条</span></label>
+          <label class="tog"><input type="checkbox" id="show_refresh" checked><span>左上刷新率</span></label>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  音频从本机默认输出设备播放 · 刷新率每秒从板卡 /api/status 读取 · 页面关闭后推流与音乐仍会继续运行
+</footer>
+<div id="toast"></div>
+
+<script>
+const $ = (sel, root = document) => root.querySelector(sel);
+const API = async (path, body) => {
+  const opt = body === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+};
+const fmtTime = (ms) => {
+  const s = Math.max(0, Math.round((ms || 0) / 1000));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+};
+const fmtSize = (bytes) => {
+  if (!bytes && bytes !== 0) return "";
+  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + " KB";
+  return (bytes / 1024 / 1024).toFixed(1) + " MB";
+};
+
+let S = null;
+let built = false;
+let seeking = false;
+let lastTrackKey = "";
+let toastTimer = null;
+let pendingSettings = {};
+let settingsTimer = null;
+let lastError = null;
+
+function toast(msg, ms = 2600) {
+  const el = $("#toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), ms);
+}
+
+function setSetting(patch, debounceMs = 0) {
+  if (!S) return;
+  Object.assign(S.settings, patch);
+  Object.assign(pendingSettings, patch);
+  applyState(S);
+  clearTimeout(settingsTimer);
+  settingsTimer = setTimeout(async () => {
+    const p = pendingSettings;
+    pendingSettings = {};
+    try {
+      await API("/api/settings", p);
+    } catch (e) {
+      toast("设置失败：" + e.message, 3200);
+    }
+  }, debounceMs);
+}
+
+function makeSeg(root, values, key) {
+  root.innerHTML = "";
+  for (const v of values) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = v.label;
+    b.dataset.value = v.value;
+    b.addEventListener("click", () => setSetting({ [key]: v.value }));
+    root.append(b);
+  }
+}
+
+function buildControls(s) {
+  const eff = $("#effects");
+  eff.innerHTML = "";
+  for (const e of s.effects) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "effect-card";
+    b.dataset.effect = e.id;
+    const img = document.createElement("img");
+    img.className = "thumb";
+    img.alt = "";
+    img.loading = "lazy";
+    img.dataset.effect = e.id;
+    img.src = "/api/thumb?effect=" + encodeURIComponent(e.id);
+    const name = document.createElement("div");
+    name.className = "effect-name";
+    name.textContent = e.name;
+    const desc = document.createElement("div");
+    desc.className = "effect-desc";
+    desc.textContent = e.desc;
+    b.append(img, name, desc);
+    b.addEventListener("click", () => setSetting({ effect: e.id }));
+    eff.append(b);
+  }
+
+  const palRoot = $("#palettes");
+  palRoot.innerHTML = "";
+  for (const p of s.palettes) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "palette";
+    b.dataset.palette = p.id;
+    b.title = p.name;
+    const sw = document.createElement("span");
+    sw.className = "swatch";
+    const n = p.stops.length;
+    sw.style.background = "linear-gradient(90deg, " + p.stops.map((c, i) =>
+      `rgb(${c[0]},${c[1]},${c[2]}) ${(i / (n - 1) * 100).toFixed(0)}%`).join(", ") + ")";
+    const nm = document.createElement("span");
+    nm.textContent = p.name;
+    b.append(sw, nm);
+    b.addEventListener("click", () => setSetting({ palette: p.id }));
+    palRoot.append(b);
+  }
+
+  makeSeg($("#seg-bands"), [
+    { value: 64, label: "64" },
+    { value: 128, label: "128" },
+    { value: 256, label: "256" },
+  ], "bands");
+  makeSeg($("#seg-scale"), [
+    { value: "log", label: "对数" },
+    { value: "lin", label: "线性" },
+  ], "scale");
+
+  const bindSlider = (id, key, fmt) => {
+    const el = $("#" + id);
+    el.addEventListener("input", () => {
+      const v = parseFloat(el.value);
+      setSetting({ [key]: v }, 120);
+      const lab = $("#val-" + id);
+      if (lab) lab.textContent = fmt(v);
+    });
+  };
+  bindSlider("gain", "gain", (v) => v.toFixed(2));
+  bindSlider("trail", "trail", (v) => String(Math.round(v)));
+  bindSlider("brightness", "brightness", (v) => String(Math.round(v)));
+
+  for (const id of ["peaks", "wave_overlay", "particles", "topline", "show_refresh", "loop"]) {
+    const el = $("#" + id);
+    if (!el) continue;
+    el.addEventListener("change", () => setSetting({ [id]: el.checked }));
+  }
+}
+
+function applyState(s) {
+  if (!s) return;
+  if (!built) {
+    buildControls(s);
+    built = true;
+  }
+
+  const board = $("#chip-board");
+  board.classList.toggle("off", !s.board_online);
+  $("#chip-board-text").textContent = s.board_online ? "板卡在线" : "板卡离线";
+  $("#chip-refresh").innerHTML = "刷新率 <b>" + (s.refresh_hz ?? "—") + "</b> Hz";
+  $("#chip-fps").innerHTML = "推流 <b>" + (s.stream_fps ?? 0).toFixed(1) + "</b> fps";
+
+  const loading = !!s.loading;
+  const nowTrack = $("#now-track");
+  const hint = $("#load-hint");
+  if (loading && s.pending_track) {
+    nowTrack.textContent = s.pending_track;
+    hint.textContent = "正在载入 / 分析音频…";
+    hint.className = "loadhint";
+  } else {
+    nowTrack.textContent = s.track || "—";
+    if (s.error && s.error !== lastError) {
+      lastError = s.error;
+      toast(s.error, 3500);
+    }
+    hint.textContent = s.error ? s.error : "";
+    hint.className = "loadhint" + (s.error ? " err" : "");
+  }
+
+  const playBtn = $("#play");
+  playBtn.textContent = s.playing ? "⏸" : "▶";
+  playBtn.disabled = loading || !s.track;
+
+  const seek = $("#seek");
+  seek.max = Math.max(1, s.duration_ms || 0);
+  if (!seeking) seek.value = s.position_ms || 0;
+  $("#t-cur").textContent = fmtTime(seeking ? +seek.value : s.position_ms);
+  $("#t-dur").textContent = fmtTime(s.duration_ms);
+
+  const st = s.settings;
+  document.querySelectorAll(".effect-card").forEach((el) =>
+    el.classList.toggle("active", el.dataset.effect === st.effect));
+  document.querySelectorAll(".palette").forEach((el) =>
+    el.classList.toggle("active", el.dataset.palette === st.palette));
+  document.querySelectorAll("#seg-bands button").forEach((el) =>
+    el.classList.toggle("active", +el.dataset.value === st.bands));
+  document.querySelectorAll("#seg-scale button").forEach((el) =>
+    el.classList.toggle("active", el.dataset.value === st.scale));
+
+  const setSlider = (id, key, fmt) => {
+    const el = $("#" + id);
+    if (document.activeElement !== el) el.value = st[key];
+    const lab = $("#val-" + id);
+    if (lab) lab.textContent = fmt(+st[key]);
+  };
+  setSlider("gain", "gain", (v) => v.toFixed(2));
+  setSlider("trail", "trail", (v) => String(Math.round(v)));
+  setSlider("brightness", "brightness", (v) => String(Math.round(v)));
+
+  for (const id of ["peaks", "wave_overlay", "particles", "topline", "show_refresh", "loop"]) {
+    const el = $("#" + id);
+    if (el && document.activeElement !== el) el.checked = !!st[id];
+  }
+
+  const ph = $("#palette-hint");
+  if (st.effect === "fire") {
+    ph.textContent = "火焰使用热力配色，不受调色板影响";
+    ph.className = "hint warn";
+  } else if (st.effect === "wave") {
+    ph.textContent = "波形线跟随调色板";
+    ph.className = "hint";
+  } else {
+    ph.textContent = "";
+    ph.className = "hint";
+  }
+
+  const key = JSON.stringify([s.tracks, s.track, s.pending_track, s.loading, s.playing]);
+  if (key !== lastTrackKey) {
+    lastTrackKey = key;
+    const ul = $("#tracks");
+    ul.innerHTML = "";
+    if (!s.tracks || s.tracks.length === 0) {
+      const li = document.createElement("li");
+      li.style.cssText = "color:var(--muted);font-size:12px;padding:8px 4px";
+      li.textContent = "还没有音乐，先上传一首吧";
+      ul.append(li);
+    } else {
+      for (const t of s.tracks) {
+        const li = document.createElement("li");
+        const b = document.createElement("button");
+        b.type = "button";
+        b.classList.toggle("active", t.name === s.track);
+        const nm = document.createElement("span");
+        nm.className = "tname";
+        nm.textContent = t.name;
+        const flag = document.createElement("span");
+        flag.className = "tflag";
+        if (s.loading && s.pending_track === t.name) flag.textContent = "载入中";
+        else if (t.name === s.track && s.playing) flag.textContent = "播放中";
+        const meta = document.createElement("span");
+        meta.className = "tmeta";
+        meta.textContent = (t.duration ? fmtTime(t.duration * 1000) + " · " : "") + fmtSize(t.size);
+        b.append(flag, nm, meta);
+        b.addEventListener("click", async () => {
+          try {
+            S.loading = true;
+            S.pending_track = t.name;
+            S.error = null;
+            applyState(S);
+            await API("/api/track", { name: t.name });
+          } catch (e) {
+            toast("切换音乐失败：" + e.message, 3200);
+          }
+        });
+        li.append(b);
+        ul.append(li);
+      }
+    }
+  }
+}
+
+async function pollState() {
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const s = await r.json();
+    S = s;
+    applyState(s);
+  } catch (e) {
+    const board = $("#chip-board");
+    board.classList.add("off");
+    $("#chip-board-text").textContent = "服务离线";
+  }
+}
+
+async function uploadFiles(files) {
+  if (!files || !files.length) return;
+  let i = 0;
+  for (const file of files) {
+    i++;
+    toast(`上传中 (${i}/${files.length})：${file.name}`, 4000);
+    try {
+      const r = await fetch("/api/upload?name=" + encodeURIComponent(file.name), {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: file,
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.ok === false) throw new Error(j.error || "上传失败");
+      toast("已上传：" + j.name);
+    } catch (e) {
+      toast("上传失败：" + e.message, 4200);
+    }
+    await pollState();
+  }
+  try { await API("/api/refresh"); } catch (e) {}
+  await pollState();
+}
+
+function bindEvents() {
+  const seek = $("#seek");
+  seek.addEventListener("pointerdown", () => { seeking = true; });
+  seek.addEventListener("input", () => {
+    seeking = true;
+    $("#t-cur").textContent = fmtTime(+seek.value);
+  });
+  seek.addEventListener("change", async () => {
+    const ms = Math.round(+seek.value);
+    try {
+      await API("/api/seek", { ms });
+    } catch (e) {
+      toast("跳转失败：" + e.message, 3000);
+    }
+    seeking = false;
+    await pollState();
+  });
+  seek.addEventListener("pointerup", () => {
+    setTimeout(() => { if (seeking && document.activeElement !== seek) seeking = false; }, 50);
+  });
+
+  $("#play").addEventListener("click", async () => {
+    try {
+      await API("/api/play", { action: "toggle" });
+      await pollState();
+    } catch (e) { toast("播放控制失败：" + e.message, 3000); }
+  });
+  $("#restart").addEventListener("click", async () => {
+    try { await API("/api/restart"); await pollState(); }
+    catch (e) { toast("操作失败：" + e.message, 3000); }
+  });
+  $("#refresh").addEventListener("click", async () => {
+    try { await API("/api/refresh"); await pollState(); toast("音乐库已刷新"); }
+    catch (e) { toast("刷新失败：" + e.message, 3000); }
+  });
+  $("#file").addEventListener("change", async (ev) => {
+    await uploadFiles(Array.from(ev.target.files || []));
+    ev.target.value = "";
+  });
+
+  const drop = $("#drop");
+  ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => {
+    e.preventDefault();
+    drop.classList.add("over");
+  }));
+  ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => {
+    e.preventDefault();
+    drop.classList.remove("over");
+  }));
+  drop.addEventListener("drop", (e) => uploadFiles(Array.from(e.dataTransfer.files || [])));
+  document.addEventListener("dragover", (e) => e.preventDefault());
+  document.addEventListener("drop", (e) => e.preventDefault());
+}
+
+function updateThumbs() {
+  if (!S || document.hidden) return;
+  const ts = Date.now();
+  document.querySelectorAll("img.thumb").forEach((img) => {
+    img.src = "/api/thumb?effect=" + encodeURIComponent(img.dataset.effect) + "&t=" + ts;
+  });
+}
+
+async function start() {
+  await pollState();
+  bindEvents();
+  setInterval(pollState, 700);
+  setInterval(updateThumbs, 2000);
+}
+start();
+</script>
+</body>
+</html>

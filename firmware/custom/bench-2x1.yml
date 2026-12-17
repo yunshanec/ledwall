@@ -1,0 +1,7 @@
+grid: 2x1
+panel_width: 128
+panel_height: 64
+J1: 0,0
+J2: 1,0
+mode: stream
+rgb_order: GBR

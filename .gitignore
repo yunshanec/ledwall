@@ -1,0 +1,23 @@
+# Local bench work: commit sources and docs, but not binaries, media, captures,
+# build outputs or toolchain downloads.
+/_bench/bin/
+/_bench/cap/
+/_bench/music/
+/_bench/out/
+/_bench/tftptest/
+/_bench/wsl/dl/
+/_bench/wsl/*.tar.gz
+/_bench/wsl/*.tgz
+/_bench/wsl/*.zip
+/_bench/wsl/*.msi
+/_bench/wsl/*.log
+/_bench/wsl/_*.sh
+/_inspect/
+
+# Local media and vendor documents
+/*.mp3
+/*.pdf
+
+# Python scratch
+__pycache__/
+*.py[cod]

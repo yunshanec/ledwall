@@ -1,7 +1,7 @@
 use litex_pac as pac;
 
 const CHAIN_LENGTH: u8 = 1;  // Matches chain_length_2=0 in gateware (1 panel per output)
-pub const OUTPUTS: u8 = 4;
+pub const OUTPUTS: u8 = 6;
 
 // Growing the wall means changing FOUR things together: the bitstream
 // (`--outputs N --chain-length M`), the regenerated PAC, the two constants
@@ -912,6 +912,13 @@ impl Hub75 {
     // compiling at all after the four-output E320 work.
     #[cfg(not(feature = "spwm"))]
     pub fn underruns(&self) -> u32 {
+        0
+    }
+
+    // network.rs reports this unconditionally; the HUB75 (non-spwm) stage has
+    // no such CSR, so answer 0 rather than fail to compile.
+    #[cfg(not(feature = "spwm"))]
+    pub fn underruns_raw(&self) -> u32 {
         0
     }
 

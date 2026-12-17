@@ -74,7 +74,7 @@ IP_ADDRESS="192.168.1.50"
 # Where the BIOS fetches boot.bin: the marquee host. Give it a DHCP RESERVATION
 # -- this value is compiled into every bitstream, so a lease that moves silently
 # breaks netboot for the whole fleet.
-TFTP_SERVER="192.168.1.10"
+TFTP_SERVER="192.168.31.231"
 # NOT usb-blaster: the Waveshare USB Blaster corrupts bulk JTAG transfers
 # (TODO item 3 -- 29% of bytes wrong on a 1MB dump) while --detect passes, so it
 # looks like it works right up until a flash is silently wrong. ft2232_b is the
