@@ -4,8 +4,12 @@
 Serves a single-page UI + JSON API and owns the stream to the Colorlight card:
 picks a track from the music library, decodes + analyses it with ffmpeg, plays
 it through Windows MCI (pause / seek / loop / position) and renders music
-reactive effects at 256x64, pushed over UDP port 7000. The panel's live
-refresh rate is read from /api/status and shown in the top-left corner.
+reactive effects at the current panel's size (175x86 here), pushed over UDP
+port 7000. The panel's live refresh rate is read from /api/status and shown in
+the top-left corner.
+
+The panel size can be overridden for another module with the environment
+variables LED_WALL_WIDTH and LED_WALL_HEIGHT.
 
 Run:  python wall_web.py  (then open http://127.0.0.1:8123/)
 """
@@ -21,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
@@ -35,7 +40,8 @@ BIN_DIR = os.path.join(BENCH_DIR, "bin")
 if os.path.isdir(BIN_DIR) and BIN_DIR not in os.environ.get("PATH", ""):
     os.environ["PATH"] = BIN_DIR + os.pathsep + os.environ.get("PATH", "")
 
-WIDTH, HEIGHT = 256, 64
+WIDTH = int(os.environ.get("LED_WALL_WIDTH", "175"))
+HEIGHT = int(os.environ.get("LED_WALL_HEIGHT", "86"))
 FPS = 15.0
 SR = 44100
 N_BANDS = 256
@@ -45,6 +51,31 @@ HEADER_FMT = "<2sHBBHH"
 MAX_PAYLOAD = 1462
 BYTES_PER_CHUNK = (MAX_PAYLOAD // 3) * 3  # 1461 (pixel aligned)
 ALLOWED_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wma"}
+
+# Selectable output geometries. The stream, the renderer, the preview and the
+# per-pixel payload all follow the selected one; the card's bitstream/layout
+# must be the same geometry (the page cannot change a fixed-geometry FPGA
+# bitstream). 175x86 is the DP3265S panel on this bench; 174x86 is the backup
+# for the earlier one-column-short mapping.
+RESOLUTIONS = [
+    {"value": "175x86", "label": "175 × 86 · DP3265S (当前)"},
+    {"value": "174x86", "label": "174 × 86 · 备用"},
+    {"value": "128x64", "label": "128 × 64 · 旧 P2.5"},
+    {"value": "256x64", "label": "256 × 64 · 双屏/宽屏"},
+    {"value": "64x128", "label": "64 × 128 · 竖屏"},
+    {"value": "64x64", "label": "64 × 64"},
+    {"value": "96x48", "label": "96 × 48"},
+    {"value": "64x32", "label": "64 × 32"},
+]
+_current = f"{WIDTH}x{HEIGHT}"
+if not any(r["value"] == _current for r in RESOLUTIONS):
+    RESOLUTIONS.insert(0, {"value": _current, "label": f"{WIDTH} × {HEIGHT} · 当前"})
+RESOLUTION_MAP = {r["value"]: r for r in RESOLUTIONS}
+DEFAULT_RESOLUTION = f"{WIDTH}x{HEIGHT}"
+# Analysis waveform is stored at a fixed width and resampled for each output
+# resolution, so changing the panel size does not require re-decoding the
+# track or invalidating the analysis cache.
+ANALYSIS_WIDTH = 256
 
 FONT3x5 = {
     "0": ["111", "101", "101", "101", "111"],
@@ -84,6 +115,7 @@ EFFECT_IDS = {e["id"] for e in EFFECTS}
 DEFAULT_SETTINGS = {
     "effect": "bars",
     "palette": "rainbow",
+    "resolution": DEFAULT_RESOLUTION,
     "bands": 256,
     "scale": "log",
     "gain": 1.0,
@@ -142,6 +174,8 @@ def merge_settings(current, partial):
                 out["bands"] = b
         except (TypeError, ValueError):
             pass
+    if partial.get("resolution") in RESOLUTION_MAP:
+        out["resolution"] = partial["resolution"]
     if partial.get("scale") in ("log", "lin"):
         out["scale"] = partial["scale"]
     for key, lo, hi in (("gain", 0.5, 2.0), ("trail", 0.0, 100.0), ("brightness", 20.0, 100.0)):
@@ -157,6 +191,29 @@ def merge_settings(current, partial):
         if key in partial:
             out[key] = bool(partial[key])
     return out
+
+
+def resolution_size(value):
+    """(width, height) of a selectable resolution, with the env default as fallback."""
+    if value not in RESOLUTION_MAP:
+        return WIDTH, HEIGHT
+    w, h = value.lower().split("x", 1)
+    return int(w), int(h)
+
+
+def resample_wave(wave, width):
+    """The analysed waveform at the fixed ANALYSIS_WIDTH to the output width.
+
+    Effects index `wave[x]` for each output column; keeping the analysis at one
+    width means a resolution change only resamples, it does not re-decode.
+    """
+    wave = np.asarray(wave, dtype=np.float32)
+    if len(wave) == width:
+        return wave
+    if len(wave) == 0:
+        return np.zeros(width, dtype=np.float32)
+    src = np.linspace(0.0, len(wave) - 1.0, width)
+    return np.interp(src, np.arange(len(wave), dtype=np.float32), wave).astype(np.float32)
 
 
 # --------------------------------------------------------------------------- audio
@@ -186,7 +243,7 @@ def _normalise_bands(db, n_bands):
     return out.astype(np.float32)
 
 
-def analyze_pcm(pcm, fps=FPS, n_bands=N_BANDS, width=WIDTH, sr=SR):
+def analyze_pcm(pcm, fps=FPS, n_bands=N_BANDS, width=ANALYSIS_WIDTH, sr=SR):
     dur = len(pcm) / float(sr)
     n = int(dur * fps)
     if n <= 0:
@@ -729,7 +786,10 @@ class WallRenderer:
             self._particles(d, hp, centers, colors, active, dt)
 
     def _draw_curve_effect(self, img, d, h256, wave, settings, active, dt, pal):
-        h = np.clip(h256, 0.0, 1.0)
+        # One curve sample per output column: h256 is the analysis array (256
+        # bands), not the panel width. Resample so the axis, the particle
+        # centres and the sampling weights all have the same length.
+        h = np.clip(self._resample(h256, self.W), 0.0, 1.0)
         hpx = np.round(h * self.max_h).astype(int)
         colors = [pal[min(255, x * 256 // self.W)] for x in range(self.W)]
         for x in range(self.W):
@@ -864,6 +924,7 @@ class App:
         self.load_lock = threading.Lock()
         self.settings = dict(DEFAULT_SETTINGS)
         self.settings = merge_settings(self.settings, self._load_persisted().get("settings", {}))
+        self.width, self.height = resolution_size(self.settings.get("resolution"))
         saved = self._load_persisted().get("track")
         self._saved_track = saved
 
@@ -883,7 +944,7 @@ class App:
         self._tracks = []
         self._dur_cache = {}
 
-        self.renderer = WallRenderer()
+        self.renderer = WallRenderer(self.width, self.height, FPS)
         self.player = MciPlayer()
         self.stop_evt = threading.Event()
         self._sock = None
@@ -1126,7 +1187,15 @@ class App:
 
     def update_settings(self, partial):
         with self.lock:
+            old_res = self.settings.get("resolution")
             self.settings = merge_settings(self.settings, partial)
+            new_res = self.settings.get("resolution")
+            if new_res != old_res:
+                self.width, self.height = resolution_size(new_res)
+                # A new size means new dimension-derived effect geometry. The
+                # stream loop takes the renderer under the same lock, so the
+                # swap is atomic with the frame it belongs to.
+                self.renderer = WallRenderer(self.width, self.height, FPS)
             out = dict(self.settings)
         self._persist()
         return out
@@ -1143,6 +1212,17 @@ class App:
                 url = f"http://{self.board_host}/api/status"
                 with opener.open(url, timeout=1.5) as r:
                     js = json.loads(r.read().decode("utf-8", "replace"))
+                # The gateware comes up with the pixel DMA OFF after a cold
+                # boot. Without this the stream is accepted but the panel stays
+                # frozen (firmware/API.md, "POST /api/dma/on").
+                if js.get("dma_enabled") == 0:
+                    try:
+                        req = urllib.request.Request(
+                            f"http://{self.board_host}/api/dma/on", data=b"", method="POST")
+                        with opener.open(req, timeout=1.5) as r:
+                            r.read()
+                    except Exception:
+                        pass
                 rc = js.get("refresh_count")
                 clk = js.get("chain", {}).get("clock_ms")
                 online = True
@@ -1182,7 +1262,6 @@ class App:
         except Exception:
             pass
         dest = (self.board_host, self.pixel_port)
-        n_chunks = (WIDTH * HEIGHT * 3 + BYTES_PER_CHUNK - 1) // BYTES_PER_CHUNK
         frame_id = int(time.time()) & 0xFFFF
         fps_t0 = time.monotonic()
         fps_count = 0
@@ -1193,11 +1272,14 @@ class App:
                 with self.lock:
                     analysis = self.analysis
                     settings = dict(self.settings)
+                    width = self.width
+                    height = self.height
+                    renderer = self.renderer
                     playing = self.playing
                     refresh_hz = self.refresh_hz
                     board_online = self.board_online
                 text = self._refresh_text(settings, refresh_hz, board_online)
-                wave = np.zeros(WIDTH, dtype=np.float32)
+                wave = np.zeros(width, dtype=np.float32)
                 if analysis is None:
                     bands = np.zeros(N_BANDS, dtype=np.float32)
                     active = False
@@ -1228,17 +1310,18 @@ class App:
                     idx = int((pos / 1000.0) * FPS) % frames
                     key = "bands_log" if settings.get("scale", "log") == "log" else "bands_lin"
                     bands = analysis[key][idx]
-                    wave = analysis["waves"][idx]
+                    wave = resample_wave(analysis["waves"][idx], width)
                     active = playing
                     target = FPS if playing else 4.0
                 dt = (now - last_t) if last_t is not None else (1.0 / FPS)
                 last_t = now
-                data = self.renderer.render(bands, wave, settings, text=text, active=active,
-                                            dt=max(0.001, min(0.2, dt)))
+                data = renderer.render(bands, wave, settings, text=text, active=active,
+                                       dt=max(0.001, min(0.2, dt)))
+                n_chunks = (width * height * 3 + BYTES_PER_CHUNK - 1) // BYTES_PER_CHUNK
                 chunk_delay = (0.82 / target) / n_chunks
                 for k in range(n_chunks):
                     chunk = data[k * BYTES_PER_CHUNK:(k + 1) * BYTES_PER_CHUNK]
-                    hdr = struct.pack(HEADER_FMT, b"BM", frame_id, k, n_chunks, WIDTH, HEIGHT)
+                    hdr = struct.pack(HEADER_FMT, b"BM", frame_id, k, n_chunks, width, height)
                     if not send_packet(sock, hdr + chunk, dest):
                         print("warn: dropped a chunk after retries", file=sys.stderr, flush=True)
                     if k < n_chunks - 1:
@@ -1256,6 +1339,7 @@ class App:
                     self.stop_evt.wait(rem)
             except Exception as e:
                 print("stream error:", repr(e), file=sys.stderr, flush=True)
+                traceback.print_exc()
                 self.stop_evt.wait(0.2)
         try:
             sock.close()
@@ -1270,24 +1354,26 @@ class App:
         with self.lock:
             analysis = self.analysis
             settings = dict(self.settings)
+            width = self.width
+            height = self.height
             pos = self.position_ms
             hz = self.refresh_hz
             online = self.board_online
         if analysis is None:
             bands = np.zeros(N_BANDS, dtype=np.float32)
-            wave = np.zeros(WIDTH, dtype=np.float32)
+            wave = np.zeros(width, dtype=np.float32)
         else:
             frames = len(analysis["waves"])
             idx = int((pos / 1000.0) * FPS) % frames
             key = "bands_log" if settings.get("scale", "log") == "log" else "bands_lin"
             bands = analysis[key][idx]
-            wave = analysis["waves"][idx]
+            wave = resample_wave(analysis["waves"][idx], width)
         s = dict(settings)
         s["effect"] = effect
-        r = WallRenderer()
+        r = WallRenderer(width, height)
         text = self._refresh_text(s, hz, online)
         data = r.render(bands, wave, s, text=text, active=False, dt=1.0 / FPS)
-        img = Image.frombytes("RGB", (WIDTH, HEIGHT), data)
+        img = Image.frombytes("RGB", (width, height), data)
         buf = io.BytesIO()
         img.save(buf, "PNG")
         return buf.getvalue()
@@ -1296,6 +1382,9 @@ class App:
         with self.lock:
             return {
                 "settings": dict(self.settings),
+                "resolutions": RESOLUTIONS,
+                "width": self.width,
+                "height": self.height,
                 "effects": EFFECTS,
                 "palettes": PALETTE_DEFS,
                 "tracks": list(self._tracks),

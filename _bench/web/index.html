@@ -60,6 +60,8 @@
   .loadhint.err{color:#ff8792}
   .progress-row{margin-top:18px}
   input[type=range]{width:100%;accent-color:var(--cyan);cursor:pointer}
+  select{width:100%;background:#0e1725;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px 10px;font:inherit;font-size:13px;cursor:pointer}
+  select:focus{outline:none;border-color:rgba(56,225,255,.6)}
   #seek{height:22px}
   .times{display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;color:var(--muted);margin-top:2px}
   .transport{display:flex;align-items:center;gap:12px;margin-top:12px}
@@ -160,7 +162,7 @@
     <div class="logo">▦</div>
     <div>
       <h1>LED WALL STUDIO</h1>
-      <div class="sub">256×64 · Colorlight 5A-75E · 在线律动控制台</div>
+      <div class="sub" id="res-sub">175×86 · Colorlight 5A-75E · 在线律动控制台</div>
     </div>
   </div>
   <div class="chips">
@@ -216,6 +218,10 @@
     <section class="card">
       <div class="card-head"><h2>参数</h2><span class="hint">实时生效</span></div>
       <div class="params">
+        <div class="param">
+          <div class="param-title">屏幕分辨率 <span class="hint">需与板卡 bitstream / 布局一致</span></div>
+          <select id="resolution"></select>
+        </div>
         <div class="param">
           <div class="param-title">频谱柱数量</div>
           <div class="seg" id="seg-bands"></div>
@@ -370,6 +376,16 @@ function buildControls(s) {
     { value: "lin", label: "线性" },
   ], "scale");
 
+  const resRoot = $("#resolution");
+  resRoot.innerHTML = "";
+  for (const r of (s.resolutions || [])) {
+    const o = document.createElement("option");
+    o.value = r.value;
+    o.textContent = r.label;
+    resRoot.append(o);
+  }
+  resRoot.addEventListener("change", () => setSetting({ resolution: resRoot.value }));
+
   const bindSlider = (id, key, fmt) => {
     const el = $("#" + id);
     el.addEventListener("input", () => {
@@ -431,6 +447,14 @@ function applyState(s) {
   $("#t-dur").textContent = fmtTime(s.duration_ms);
 
   const st = s.settings;
+  const resSel = $("#resolution");
+  if (resSel && document.activeElement !== resSel) resSel.value = st.resolution;
+  if (s.width && s.height) {
+    $("#res-sub").textContent = `${s.width}×${s.height} · Colorlight 5A-75E · 在线律动控制台`;
+    document.querySelectorAll("img.thumb").forEach((img) => {
+      img.style.aspectRatio = `${s.width} / ${s.height}`;
+    });
+  }
   document.querySelectorAll(".effect-card").forEach((el) =>
     el.classList.toggle("active", el.dataset.effect === st.effect));
   document.querySelectorAll(".palette").forEach((el) =>
