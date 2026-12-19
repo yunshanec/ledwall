@@ -190,8 +190,7 @@
   </div>
   <div class="chips">
     <span class="chip off" id="chip-board"><i class="dot"></i><span id="chip-board-text">连接中</span></span>
-    <span class="chip" id="chip-refresh">刷新率 <b>—</b> Hz</span>
-    <span class="chip" id="chip-fps">推流 <b>—</b> fps</span>
+    <span class="chip" id="chip-fps">推流帧率 <b>—</b> fps</span>
   </div>
 </header>
 
@@ -261,7 +260,7 @@
           <select id="resolution"></select>
         </div>
         <div class="param">
-          <div class="param-title">推流帧率 <span class="hint">越接近面板刷新越顺滑（面板约 81 Hz）</span></div>
+          <div class="param-title">推流帧率 <span class="hint">越高越顺滑，80 已接近这块屏的上限</span></div>
           <div class="seg" id="seg-fps"></div>
         </div>
         <div class="param">
@@ -282,7 +281,7 @@
           <label class="tog"><input type="checkbox" id="wave_overlay" checked><span>波形叠加</span></label>
           <label class="tog"><input type="checkbox" id="particles" checked><span>星点粒子</span></label>
           <label class="tog"><input type="checkbox" id="topline" checked><span>顶部彩条</span></label>
-          <label class="tog"><input type="checkbox" id="show_refresh" checked><span>左上刷新率</span></label>
+          <label class="tog"><input type="checkbox" id="show_refresh" checked><span>左上帧率</span></label>
         </div>
       </div>
     </section>
@@ -290,7 +289,7 @@
 </main>
 
 <footer>
-  音频从本机默认输出设备播放 · 时间使用本机时钟 · 刷新率每秒从板卡 /api/status 读取 · 页面关闭后推流与音乐仍会继续运行
+  音频从本机默认输出设备播放 · 时间使用本机时钟 · 推流帧率每秒统计 · 页面关闭后推流与音乐仍会继续运行
 </footer>
 <div id="toast"></div>
 
@@ -552,8 +551,7 @@ function applyState(s) {
   const board = $("#chip-board");
   board.classList.toggle("off", !s.board_online);
   $("#chip-board-text").textContent = s.board_online ? "板卡在线" : "板卡离线";
-  $("#chip-refresh").innerHTML = "刷新率 <b>" + (s.refresh_hz ?? "—") + "</b> Hz";
-  $("#chip-fps").innerHTML = "推流 <b>" + (s.stream_fps ?? 0).toFixed(1) + "</b> fps";
+  $("#chip-fps").innerHTML = "推流帧率 <b>" + (s.stream_fps ?? 0).toFixed(1) + "</b> fps";
 
   const loading = !!s.loading;
   const nowTrack = $("#now-track");

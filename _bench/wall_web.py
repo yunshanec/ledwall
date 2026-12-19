@@ -2,11 +2,13 @@
 """LED Wall Studio - a local web console for the LED wall spectrum visualizer.
 
 Serves a single-page UI + JSON API and owns the stream to the Colorlight card:
-picks a track from the music library, decodes + analyses it with ffmpeg, plays
-it through Windows MCI (pause / seek / loop / position) and renders music
-reactive effects at the current panel's size (175x86 here), pushed over UDP
-port 7000. The panel's live refresh rate is read from /api/status and shown in
-the top-left corner.
+picks a track from the music library, decodes + analyses it with ffmpeg (80 fps),
+plays it through Windows MCI (pause / seek / loop / position) and renders music
+reactive effects plus an optional 3x5-dot-matrix clock at the current panel's
+size (175x86 here), pushed over UDP port 7000. The default stream target is
+80 fps; the small top-left readout shows the measured stream fps. The panel's
+scan refresh rate is still sampled from /api/status for diagnostics, but is no
+longer displayed.
 
 The panel size can be overridden for another module with the environment
 variables LED_WALL_WIDTH and LED_WALL_HEIGHT.
@@ -104,7 +106,15 @@ FONT3x5 = {
     "8": ["111", "101", "111", "101", "111"],
     "9": ["111", "101", "111", "001", "111"],
     "-": ["000", "000", "111", "000", "000"],
+    ".": ["000", "000", "000", "000", "010"],
+    ":": ["000", "010", "000", "010", "000"],
 }
+
+# The clock uses the same 3x5 bitmap as the FPS readout. Its colon is one cell
+# wide (the 5-row pattern above is three cells wide and used by generic text);
+# the compact colon keeps HH:MM:SS on one line at 175 px wide.
+CLOCK_GLYPHS = {str(d): FONT3x5[str(d)] for d in range(10)}
+CLOCK_GLYPHS[":"] = ["0", "1", "0", "1", "0"]
 
 # `mode` decides how a palette is sampled:
 #   horizontal        sampled left -> right by frequency / bar index
@@ -917,12 +927,13 @@ class WallRenderer:
     # ---- clock -------------------------------------------------------------
 
     def _clock_layout(self, mode, show_seconds):
-        """Geometry for a 7-segment HH:MM[:SS] clock.
+        """Geometry for an HH:MM[:SS] clock in the 3x5 bitmap font.
 
-        A full-screen clock uses almost all of the panel; the overlay clock is
-        deliberately small and lives in a corner (the reference's up-right
-        clock). Both sizes are derived from the panel dimensions so the same
-        style works at every selectable resolution.
+        The digits are the same 3x5 glyphs as the on-panel FPS readout, so the
+        two readouts look like one font. The clock is drawn with square cells
+        (no antialiasing) and is sized by choosing the largest integer cell
+        size that fits the panel. The overlay clock is deliberately compact;
+        the full-screen clock fills the panel.
         """
         key = (mode, show_seconds)
         cached = self._clock_layouts.get(key)
@@ -930,60 +941,55 @@ class WallRenderer:
             return cached
         if show_seconds:
             n_digits, n_colons = 6, 2
-            aspect_digit, aspect_colon, aspect_gap = 0.36, 0.14, 0.05
             pattern = "DD:DD:DD"
         else:
             n_digits, n_colons = 4, 1
-            aspect_digit, aspect_colon, aspect_gap = 0.55, 0.20, 0.06
             pattern = "DD:DD"
         if mode == "fullscreen":
             avail_w = max(20, self.W - 4)
-            avail_h = max(16, self.H - 4)
-            start_h = max(8, avail_h)
+            avail_h = max(20, self.H - 4)
             edge = 2
         else:
             edge = max(2, int(round(min(self.W, self.H) * 0.035)))
-            avail_w = max(24, int(self.W * 0.58))
-            avail_h = max(12, int(self.H * 0.20))
-            start_h = max(8, avail_h)
+            avail_w = max(32, int(self.W * 0.80))
+            avail_h = max(14, int(self.H * 0.24))
 
-        def metrics(height):
-            dw = max(3, int(round(height * aspect_digit)))
-            cw = max(2, int(round(height * aspect_colon)))
-            gap = max(1, int(round(height * aspect_gap)))
-            thick = max(2, int(round(height * 0.11)))
-            glow = max(1, int(round(height * 0.04)))
-            pad = glow + max(1, int(round(height * 0.03)))
-            content_w = (n_digits * dw + n_colons * cw
+        def metrics(cell):
+            gap = max(1, cell // 2)
+            glow = max(1, cell // 3)
+            pad = glow + 1
+            content_w = (n_digits * 3 * cell + n_colons * cell
                          + (n_digits + n_colons - 1) * gap)
+            content_h = 5 * cell
             return {
-                "h": height, "dw": dw, "cw": cw, "gap": gap,
-                "thick": thick, "glow": glow, "pad": pad,
+                "cell": cell, "h": content_h, "gap": gap,
+                "glow": glow, "pad": pad,
                 "content_w": content_w,
                 "box_w": content_w + 2 * pad,
-                "box_h": height + 2 * pad,
+                "box_h": content_h + 2 * pad,
             }
 
+        start_cell = max(1, min(self.W // 4, self.H // 5))
         chosen = None
-        for height in range(start_h, 7, -1):
-            candidate = metrics(height)
+        for cell in range(start_cell, 0, -1):
+            candidate = metrics(cell)
             if candidate["box_w"] <= avail_w and candidate["box_h"] <= avail_h:
                 chosen = candidate
                 break
         if chosen is None:
-            chosen = metrics(8)
+            chosen = metrics(1)
         pad = chosen["pad"]
         symbols = []
         x = pad
         slot = 0
         for i, ch in enumerate(pattern):
             if ch == "D":
-                width = chosen["dw"]
+                width = chosen["cell"] * 3
                 kind = "digit"
                 index = slot
                 slot += 1
             else:
-                width = chosen["cw"]
+                width = chosen["cell"]
                 kind = "colon"
                 index = None
             symbols.append({"kind": kind, "x": x, "w": width, "slot": index})
@@ -1010,70 +1016,23 @@ class WallRenderer:
         return tuple(int(c + (255 - c) * amount) for c in color)
 
     @staticmethod
-    def _draw_7seg_digit(draw, ch, x0, y0, w, h, thick, color, ss, draw_thick=None):
-        # Seven-segment masks. Coordinates are in final pixels; multiply by
-        # the supersample factor for anti-aliased rounding. `thick` defines
-        # the segment centre lines, while `draw_thick` is the pen width — the
-        # glow layers use the same geometry with a wider pen.
-        segs = {
-            "0": "ABCDEF", "1": "BC", "2": "ABGED", "3": "ABGCD",
-            "4": "FGBC", "5": "AFGCD", "6": "AFGECD", "7": "ABC",
-            "8": "ABCDEFG", "9": "ABCDFG",
-        }.get(ch, "")
-        dt = thick if draw_thick is None else draw_thick
-        ext = max(0.0, (dt - thick) * 0.5)
-
-        def S(v):
-            return int(round(v * ss))
-
-        def hbar(xa, xb, yc):
-            top = yc - dt * 0.5
-            draw.rounded_rectangle(
-                [S(xa), S(top), S(xb), S(top + dt)],
-                radius=max(1, S(dt * 0.36)), fill=color)
-
-        def vbar(xc, ya, yb):
-            left = xc - dt * 0.5
-            draw.rounded_rectangle(
-                [S(left), S(ya), S(left + dt), S(yb)],
-                radius=max(1, S(dt * 0.36)), fill=color)
-
-        gap = thick * 0.70
-        hx0 = x0 + gap - ext
-        hx1 = x0 + w - gap + ext
-        if "A" in segs:
-            hbar(hx0, hx1, y0 + thick * 0.5)
-        if "G" in segs:
-            hbar(hx0, hx1, y0 + h * 0.5)
-        if "D" in segs:
-            hbar(hx0, hx1, y0 + h - thick * 0.5)
-        if "F" in segs:
-            vbar(x0 + thick * 0.5, y0 + gap - ext, y0 + h * 0.5 - gap + ext)
-        if "E" in segs:
-            vbar(x0 + thick * 0.5, y0 + h * 0.5 + gap - ext, y0 + h - gap + ext)
-        if "B" in segs:
-            vbar(x0 + w - thick * 0.5, y0 + gap - ext, y0 + h * 0.5 - gap + ext)
-        if "C" in segs:
-            vbar(x0 + w - thick * 0.5, y0 + h * 0.5 + gap - ext, y0 + h - gap + ext)
-
-    @staticmethod
-    def _draw_clock_colon(draw, x0, y0, w, h, thick, color, ss, draw_thick=None):
-        def S(v):
-            return int(round(v * ss))
-        dt = thick if draw_thick is None else draw_thick
-        dot = max(2.0, thick * 0.9) + (dt - thick)
-        cx = x0 + w / 2.0
-        for cy in (y0 + h * 0.33, y0 + h * 0.67):
-            draw.rounded_rectangle(
-                [S(cx - dot / 2.0), S(cy - dot / 2.0),
-                 S(cx + dot / 2.0), S(cy + dot / 2.0)],
-                radius=max(1, S(dot * 0.36)), fill=color)
+    def _draw_clock_glyph(draw, ch, x0, y0, cell, expand, color):
+        glyph = CLOCK_GLYPHS.get(ch)
+        if glyph is None:
+            return
+        for row, line in enumerate(glyph):
+            for col, bit in enumerate(line):
+                if bit != "1":
+                    continue
+                left = x0 + col * cell - expand
+                top = y0 + row * cell - expand
+                draw.rectangle([left, top, left + cell + 2 * expand - 1,
+                                top + cell + 2 * expand - 1], fill=color)
 
     def _clock_layers(self, mode, style_id, show_seconds, now=None):
         layout = self._clock_layout(mode, show_seconds)
         text = self._clock_text(show_seconds, now)
         pal = CLOCK_PALETTES[style_id]
-        ss = 2
         bw, bh = layout["box_w"], layout["box_h"]
         colors = []
         for symbol in layout["symbols"]:
@@ -1081,45 +1040,28 @@ class WallRenderer:
             colors.append(tuple(int(v) for v in pal[idx]))
         core_colors = [self._lighten(c, 0.18) for c in colors]
         glow = layout["glow"]
-        base_thick = layout["thick"]
-        thicknesses = (base_thick + 2 * glow, base_thick + glow, base_thick)
-        alphas = (46, 90, 255)
+        cell = layout["cell"]
+        y0 = layout["pad"]
         layers = []
+
+        def render_layer(expand, alpha, layer_colors):
+            layer = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(layer)
+            for symbol, color, ch in zip(layout["symbols"], layer_colors, text):
+                self._draw_clock_glyph(
+                    draw, ch, symbol["x"], y0, cell, expand,
+                    (color[0], color[1], color[2], alpha))
+            return layer
+
         if mode == "overlay":
             # A dark halo behind the clock keeps the time readable when a
             # bright bar, curve, or waveform passes underneath it. On black
             # areas it is invisible, so the clock still reads as free-standing.
-            shadow_thick = base_thick + 2 * glow + 2
-            layer = Image.new("RGBA", (bw * ss, bh * ss), (0, 0, 0, 0))
-            draw = ImageDraw.Draw(layer)
-            y0 = layout["pad"]
-            c = (0, 0, 0, 175)
-            for symbol, ch in zip(layout["symbols"], text):
-                if symbol["kind"] == "digit":
-                    self._draw_7seg_digit(
-                        draw, ch, symbol["x"], y0, symbol["w"], layout["h"],
-                        base_thick, c, ss, draw_thick=shadow_thick)
-                else:
-                    self._draw_clock_colon(
-                        draw, symbol["x"], y0, symbol["w"], layout["h"],
-                        base_thick, c, ss, draw_thick=shadow_thick)
-            layers.append(layer.resize((bw, bh), Image.Resampling.LANCZOS))
-        for thick, alpha in zip(thicknesses, alphas):
-            layer = Image.new("RGBA", (bw * ss, bh * ss), (0, 0, 0, 0))
-            draw = ImageDraw.Draw(layer)
-            y0 = layout["pad"]
-            layer_colors = core_colors if alpha == 255 else colors
-            for symbol, color, ch in zip(layout["symbols"], layer_colors, text):
-                c = (color[0], color[1], color[2], alpha)
-                if symbol["kind"] == "digit":
-                    self._draw_7seg_digit(
-                        draw, ch, symbol["x"], y0, symbol["w"], layout["h"],
-                        base_thick, c, ss, draw_thick=thick)
-                else:
-                    self._draw_clock_colon(
-                        draw, symbol["x"], y0, symbol["w"], layout["h"],
-                        base_thick, c, ss, draw_thick=thick)
-            layers.append(layer.resize((bw, bh), Image.Resampling.LANCZOS))
+            layers.append(render_layer(glow + 1, 175, [(0, 0, 0)] * len(text)))
+        layers.append(render_layer(glow, 55, colors))
+        if glow > 1:
+            layers.append(render_layer(max(0, glow // 2), 95, colors))
+        layers.append(render_layer(0, 255, core_colors))
         out = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
         for layer in layers:
             out.alpha_composite(layer)
@@ -1938,12 +1880,19 @@ class App:
     # ---- render/stream loop
 
     @staticmethod
-    def _refresh_text(settings, hz, online):
+    def _fps_text(settings, fps):
+        """The optional small number in the top-left corner: stream fps.
+
+        `show_refresh` is the legacy settings key for this toggle (older saved
+        state used it for the panel scan rate). Keep the key for compatibility,
+        but show the rate we actually send at, with one decimal so it matches
+        the web readout.
+        """
         if not settings.get("show_refresh", True):
             return ""
-        if not online or not hz:
+        if not fps:
             return "---"
-        return str(int(round(hz)))
+        return f"{float(fps):.1f}"
 
     @staticmethod
     def _analysis_frame(analysis, pos_ms, width, scale):
@@ -1995,9 +1944,8 @@ class App:
                     height = self.height
                     renderer = self.renderer
                     playing = self.playing
-                    refresh_hz = self.refresh_hz
-                    board_online = self.board_online
-                text = self._refresh_text(settings, refresh_hz, board_online)
+                    stream_fps = self.stream_fps
+                text = self._fps_text(settings, stream_fps)
                 wave = np.zeros(width, dtype=np.float32)
                 if analysis is None:
                     bands = np.zeros(N_BANDS, dtype=np.float32)
@@ -2074,8 +2022,7 @@ class App:
             width = self.width
             height = self.height
             pos = self.position_ms
-            hz = self.refresh_hz
-            online = self.board_online
+            stream_fps = self.stream_fps
         if analysis is None:
             bands = np.zeros(N_BANDS, dtype=np.float32)
             wave = np.zeros(width, dtype=np.float32)
@@ -2088,7 +2035,7 @@ class App:
         # clock has its own row of preview tiles below the player.
         s["clock_mode"] = "off"
         r = WallRenderer(width, height)
-        text = self._refresh_text(s, hz, online)
+        text = self._fps_text(s, stream_fps)
         data = r.render(bands, wave, s, text=text, active=True, dt=1.0 / ANALYSIS_FPS)
         img = Image.frombytes("RGB", (width, height), data)
         buf = io.BytesIO()

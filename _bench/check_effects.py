@@ -42,7 +42,7 @@ def main():
                 renderer = w.WallRenderer(width, height)
                 try:
                     for active in (True, True, False):
-                        renderer.render(bands, wave_w, settings, text="81",
+                        renderer.render(bands, wave_w, settings, text="78.8",
                                         active=active, dt=1.0 / w.FPS)
                     total += 1
                 except Exception as exc:  # pragma: no cover - failure path
@@ -66,7 +66,7 @@ def main():
                                         clock_pos=pos)
                         renderer = w.WallRenderer(width, height)
                         try:
-                            renderer.render(bands, wave_w, settings, text="81",
+                            renderer.render(bands, wave_w, settings, text="78.8",
                                             active=False, dt=1.0 / w.FPS)
                             clock_total += 1
                         except Exception as exc:  # pragma: no cover - failure path
