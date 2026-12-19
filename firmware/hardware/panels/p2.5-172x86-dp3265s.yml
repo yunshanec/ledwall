@@ -1,0 +1,113 @@
+# High-refresh ("高刷") S-PWM panel record. The id keeps the supplier's
+# nominal 172x86 geometry; this unit measures 175 visible columns on glass,
+# and the bitstream/config drive those 175 columns.
+id: p2.5-172x86-dp3265s
+name: P2.5 高刷 172x86 标称（DP3265S 列 + ICND2018AP 行）
+aliases:
+  - P2.5-172x86 高刷
+  - DP3265S/ICND2018AP
+  - 1/43 scan 86x172
+status: proven
+proven_on: "2026-12-19"
+refresh_class: spwm
+nominal:
+  columns: 172
+  rows: 86
+measured:
+  columns: 175
+  rows: 86
+geometry_note: "供应商/标签按 172 列，这块屏实测可见区是链第 1..175 列（左边缘标尺 + 右侧白边确认）；175x86 bitstream/config 驱动全部 175 列。若另一块模块真的只有 172 列，需要另建 visible_columns=172 的预设并重测，不能直接套用本条目。"
+scan: 43
+rgb_groups: 2
+output_stage: icn1065
+
+column_driver:
+  part: DP3265S
+  family: S-PWM
+  channels: 16
+  scan_range: 1-64
+
+row_driver:
+  part: ICND2018AP
+  family: 8-channel PMOS + 74HC595 serial row switch
+  chips: 6
+  outputs: 48
+  used: 43
+
+# HUB75 pins are repurposed for the S-PWM stage. The four-wire row chain is
+# driven from HUB75 A/B/C (DCLK/RCLK/DIN); OE is the DP3265S ROW pulse and
+# LAT carries the data-latch/prefix command. RGB pins carry S-PWM data.
+signals:
+  rgb:
+    R1: group 0 red S-PWM data
+    G1: group 0 green S-PWM data
+    B1: group 0 blue S-PWM data
+    R2: group 1 red S-PWM data
+    G2: group 1 green S-PWM data
+    B2: group 1 blue S-PWM data
+  row:
+    A: "~BK (DCLK) -> ICND2018AP 74HC595 shift clock"
+    B: "LCK (RCLK) -> 74HC595 latch"
+    C: "DIN (SDI) -> row-chain serial data"
+    D: LOW
+    E: LOW
+  clk: "panel shift clock (DP3265S DCLK)"
+  lat: "DP3265S DATA_LATCH / LE and prefix command pulse"
+  oe: "ROW pulse to DP3265S (advances its internal scan counter)"
+  row_serial:
+    a_src: 2
+    b_src: 1
+    c_src: 0
+    inv: 1
+    lck_dly: 2
+    lck_w: 1
+    bk_w: 1
+    din_row: 0
+
+column_chain:
+  chain_columns: 176
+  chips: 11
+  channels_per_chip: 16
+  visible_columns: 175
+  lead_unused: 1
+  tail_unused: 0
+
+row_chain:
+  type: serial_74hc595
+  chips: 6
+  bits: 48
+  scan_used: 43
+
+gateware:
+  preset: 175x86-dp3265s
+  chip_table: dp3265s
+  outputs: 1
+  firmware_outputs: 1
+  color_order: BGR
+  display_passes: 45
+  row_slot: 64
+  clk_div: 4
+  vsync_align: 1
+  sweep_adv: 0
+  grey_bits: 13
+
+layout:
+  config: custom/example/configs/p2.5-175x86-dp3265s.yml
+  grid: 1x1
+  bitstream: bitstreams/175x86-dp3265s.bit
+  firmware: "5.9.0 (175x86 baked)"
+  flash:
+    bitstream_offset: 0x0
+    firmware_offset: 0x100000
+    standalone_verified: true
+
+notes:
+  - "S-PWM greyscale lives in the column drivers; the gateware emits 13-bit words and ICND2018AP steps the 43 rows over a 48-bit serial chain."
+  - "The two RGB groups are stacked top/bottom 43-row strips at natural g*scan offsets; group_origin CSRs cannot encode 43."
+  - "sweep_adv=0, 45 display groups (reg 0x03=0x2c), vsync_align=1, chain_lead=1; sweep_adv=1 shifts the image one column and carries each row into the next."
+  - "Flashed with TFTP off and power-cycle verified 2026-12-19; the catalog distinguishes this proven 175-column bitstream from the nominal 172 label."
+
+references:
+  - firmware/docs/PANELS.md
+  - firmware/docs/FLASHING.md
+  - firmware/gateware/spwm_chips.py

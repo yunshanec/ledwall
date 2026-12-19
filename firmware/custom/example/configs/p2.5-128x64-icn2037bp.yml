@@ -1,0 +1,16 @@
+# P2.5 128x64 plain-HUB75 ("普刷") panel: Chipone ICN2037BP column
+# shift-registers + ICN2012 row decoder, 1/32 scan, two RGB groups.
+#
+# This is the single-panel 1x1 example. The bench-proven configuration for
+# this panel is the two-panel 2x1 pair in custom/bench-2x1.yml; use the
+# 128x64 bitstream built with outputs=6 for either layout.
+#
+# Signals are the ordinary HUB75 mapping: A-E are the 1/32 row address,
+# CLK/LAT/OE are the column shift clock / latch / output enable, and
+# R1/G1/B1 + R2/G2/B2 feed the two RGB groups. No S-PWM chip table is used.
+grid: 1x1
+panel_width: 128
+panel_height: 64
+J1: 0,0
+mode: stream
+rgb_order: GBR

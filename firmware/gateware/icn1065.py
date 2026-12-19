@@ -2126,14 +2126,33 @@ class Icn1065LineBuffer(Module):
 
     def __init__(self, columns, rows_per_frame, groups=GROUPS_HUB75,
                  grey_bits=GREY_BITS, pipeline=False, block=0, bufs=2,
-                 geom=None):
+                 geom=None, src_columns=None, src_col_lead=0):
         n = 3 * groups
         last_row = rows_per_frame - 1 if geom is None else geom.scan_m1
         rt = geom is not None
         last_col = columns - 1 if geom is None else geom.cols_m1
-        req_thr = columns - max(1, block) if geom is None else geom.cols_thr
+        # A chain can have unused channels at its START. The DP3265S module's
+        # first chip leaves channels 0-3 unconnected and its image starts at
+        # chain column 4; the pixel source still has only 172 real columns.
+        # `src_columns` is the number of image columns fetched per row and
+        # `src_col_lead` the blank entries before them in the line buffer. The
+        # tail (entries after the image) is implied. All zero/equal defaults
+        # reproduce the original behaviour exactly.
+        src_columns = columns if src_columns is None else src_columns
+        assert 0 < src_columns <= columns, (src_columns, columns)
+        assert 0 <= src_col_lead and src_col_lead + src_columns <= columns, (
+            src_col_lead, src_columns, columns)
+        assert geom is None or (src_columns == columns and src_col_lead == 0), (
+            "source-column padding is not supported with runtime geometry")
+        src_col_tail = columns - src_col_lead - src_columns
+        req_thr = src_columns - max(1, block) if geom is None else geom.cols_thr
         width = n * grey_bits
         assert bufs in (2, 3) and (bufs == 2 or pipeline)
+        # The two-slot path below still maps source column == fill column.
+        # Padding is only needed by the 43-row DP3265S build, which uses the
+        # three-slot path. Refuse rather than silently fetch the wrong column.
+        assert bufs == 3 or (src_columns == columns and src_col_lead == 0), (
+            "source-column padding needs the three-slot line buffer")
 
         # The two halves are selected by the LOW BIT of the row, so fill and
         # read only stay apart while consecutive rows have opposite parity.
@@ -2142,8 +2161,15 @@ class Icn1065LineBuffer(Module):
         # read -- simulated at rows=3, the entire wrap row landed in the live
         # half. Every preset is 24/32/64, so this is a guard rather than a
         # fix, but nothing else checks it.
-        assert rows_per_frame % 2 == 0, (
-            f"line buffer needs an even scan count, got {rows_per_frame}")
+        # Two slots are selected by row parity: with an odd scan the wrap to
+        # row 0 keeps the parity and the fill walks into the half being read.
+        # The three-slot path (bufs=3) rotates on a slot counter instead and
+        # has no parity requirement, so it is what supports the 43-row group
+        # of the DP3265S panel (EXP_TRIPLE=1, which also needs the pipelined
+        # reader).
+        assert rows_per_frame % 2 == 0 or bufs == 3, (
+            f"the two-slot line buffer needs an even scan count, got "
+            f"{rows_per_frame}; use the three-slot path for an odd scan")
 
         # --- serialiser side -------------------------------------------------
         self.col = Signal(max=columns)
@@ -2158,7 +2184,7 @@ class Icn1065LineBuffer(Module):
 
         # --- pixel source side -----------------------------------------------
         self.src_req = Signal()
-        self.src_col = Signal(max=columns)
+        self.src_col = Signal(max=src_columns)
         self.src_row = Signal(max=rows_per_frame)
         self.src_valid = Signal()
         self.src_req_ack = Signal()     # pipelined mode: request accepted
@@ -2246,38 +2272,65 @@ class Icn1065LineBuffer(Module):
             filling = Signal()
             self.filling_sig = filling
             fill_slot = Signal(2)
-            req_col = Signal(max=columns)
+            req_col = Signal(max=src_columns)
             req_active = Signal()
+            # Leading/trailing chain entries that have no image column. The
+            # head is written as zeros, then `src_columns` image words are
+            # fetched, then the tail is zeroed. For the default geometry
+            # (src_columns == columns, lead 0) these are all inert and the
+            # sequence is exactly the one this stage always used.
+            head_left = Signal(max=max(2, src_col_lead + 1))
+            data_end = src_col_lead + src_columns
+            head_write = Signal()
+            data_phase = Signal()
+            tail_phase = Signal()
+            any_write = Signal()
 
             def adr3(slot, col):
                 return Cat(col, slot) if _p2 else slot * columns + col
 
             self.comb += [
-                self.src_req.eq(filling & req_active),
+                self.src_req.eq(filling & req_active & data_phase),
                 self.src_col.eq(req_col),
                 self.src_row.eq(fill_row),
                 wr.adr.eq(adr3(fill_slot, fill_col)),
-                wr.dat_w.eq(Cat(*self.src_channels)),
-                wr.we.eq(self.src_valid & filling),
+                wr.dat_w.eq(Mux(head_write | tail_phase, 0,
+                                Cat(*self.src_channels))),
+                wr.we.eq(any_write),
+                head_write.eq(filling & (head_left != 0)),
+                data_phase.eq(filling & (head_left == 0)
+                              & (fill_col < data_end)),
+                tail_phase.eq(filling & (fill_col >= data_end)),
+                any_write.eq(head_write | (data_phase & self.src_valid)
+                             | tail_phase),
             ]
 
             def start(rw, sl):
                 return [filling.eq(1), fill_row.eq(rw), fill_slot.eq(sl),
-                        fill_col.eq(0), req_col.eq(0), req_active.eq(1),
+                        fill_col.eq(0), req_col.eq(0),
+                        head_left.eq(src_col_lead),
+                        req_active.eq(1 if src_col_lead == 0 else 0),
                         Case(sl, {0: [ok3[0].eq(0)], 1: [ok3[1].eq(0)], 2: [ok3[2].eq(0)]})]
 
             self.sync += [
                 If(~filling,
                     If(need1, *start(r1, s1)).Elif(need2, *start(r2, s2)),
                 ).Else(
-                    If(self.src_req_ack,
-                        If(req_col >= req_thr,
-                            req_active.eq(0),
-                        ).Else(
-                            req_col.eq(req_col + max(1, block)),
+                    If(head_write,
+                        head_left.eq(head_left - 1),
+                        If(head_left == 1,
+                            req_active.eq(1),
+                        ),
+                    ).Elif(data_phase,
+                        If(self.src_req_ack,
+                            If(req_col >= req_thr,
+                                req_active.eq(0),
+                            ).Else(
+                                req_col.eq(req_col + max(1, block)),
+                            ),
                         ),
                     ),
-                    If(self.src_valid,
+                    If(any_write,
                         If(fill_col == last_col,
                             filling.eq(0),
                             Case(fill_slot, {

@@ -113,14 +113,35 @@ PANELS = {
     "256x128-icnd1065-linear": {"columns": 256, "rows": 128, "scan": 64,
                                 "driver": "icn1065", "clk_div": 4,
                                 "gamma": False},
-    # P2.5 128x64, 1/32 scan, HUB75 two-group high-refresh panel: Depuw
-    # DP3265S column drivers + Chipone ICND2018AP 74HC595 row switches.
-    # 2 groups x 32 scan = 64 rows; clk_div 4 is the first-light clock on the
-    # 40 MHz card (10 MHz DCLK). Initial support -- docs/PANELS.md has the
-    # DP3265S row-chain mapping and the remaining glass checks.
-    "128x64-dp3265s": {"columns": 128, "rows": 64, "scan": 32,
+    # The DP3265S + ICND2018AP module as it actually is: 175x86, 1/43 scan,
+    # two RGB groups, HUB75. (The bring-up guessed 128x64/1/32, then 172x86,
+    # then 174x86; each was one measurement short. A left-edge ruler put the
+    # visible start at chain column 1. With visible=174 the rightmost physical
+    # column stayed black: chain column 175 is visible too. The chain has 176
+    # channels, so 175 visible columns use chain 1..175 and leave only chain 0
+    # spare.)
+    #
+    # 175 visible columns need ELEVEN 16-channel DP3265S per chain (176
+    # channels, one unused at the START). `columns` is the chain length because
+    # the serialiser and line buffer count whole chips, while `module_w` is the
+    # visible width. `chain_lead: 1` leaves entry 0 blank and puts image column
+    # 0 in entry 1; there is no tail. The 43 rows per group need SIX
+    # ICND2018AP row switches (48 outputs, five unused); the token injected at
+    # row 0 walks the 43 active positions and the old one exits through the
+    # five spare bits, so the one-shift-per-row mapping needs no flush as long
+    # as the spare outputs are at the end of the chain.
+    #
+    # The line buffer has two slots selected by row parity, so an odd scan
+    # count needs the three-slot/pipelined path (EXP_PIPELINE=1
+    # EXP_TRIPLE=1). The display-pass count in the chip table is chosen so
+    # one data frame fits the 43-row display cycle: 45 passes x 43 rows x 64
+    # clocks = 123840 clocks against 121088 for the pixels, which leaves room
+    # for the prefix. `vsync_align=1` keeps VSYNC on a pass boundary.
+    "175x86-dp3265s": {"columns": 176, "rows": 86, "scan": 43,
                        "driver": "icn1065", "clk_div": 4,
-                       "groups": 2, "chip": "dp3265s"},
+                       "groups": 2, "chip": "dp3265s",
+                       "visible_columns": 175, "chain_lead": 1,
+                       "module_w": 175, "module_h": 86},
     # HUB320, four RGB groups per connector -- the E320's native wiring.
     # WRONG for a single P1.25 256x128 module -- kept only because a card may
     # genuinely have two stacked modules on one port. 256 columns clocks twice
@@ -611,6 +632,8 @@ class BaseSoC(SoCCore):
             self.submodules.hub75 = icn1065_soc.Icn1065Display(
                 pins_common, pins, self.sdram,
                 columns=panel_cfg["columns"],
+                visible_columns=panel_cfg.get("visible_columns"),
+                chain_lead=panel_cfg.get("chain_lead", 0),
                 rows=panel_cfg["rows"],
                 scan=panel_cfg["scan"],
                 n_outputs=n_outputs,

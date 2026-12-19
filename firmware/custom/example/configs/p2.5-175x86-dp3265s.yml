@@ -1,0 +1,23 @@
+# P2.5 module: 175 visible columns x 86 rows, 1/43 scan, HUB75 two groups.
+# Depuw DP3265S column drivers (11 per chain, 176 channels, the first one
+# unused) and Chipone ICND2018AP 74HC595 row switches (6 per chain, 48
+# outputs, 43 used).
+#
+# The visible glass is chain columns 1..175: a left-edge ruler put framebuffer
+# column 0 at chain entry 1, and the final black rightmost column (with
+# visible=174) showed chain 175 is visible too. chain_lead: 1 in the
+# 175x86-dp3265s preset puts framebuffer column 0 into chain entry 1 and uses
+# all of chain 1..175 for a 175-wide image.
+#
+# Bitstream: 175x86-dp3265s, 5A-75E, one output (J1).
+# The groups are the standard stacked top/bottom 43-row strips. They are NOT
+# stated here: the gateware's stacked mode places group g at row g*43, whereas
+# the group_origin CSRs count in 16-pixel units and cannot express 43.
+grid: 1x1
+panel_width: 175
+panel_height: 86
+J1: 0,0
+mode: stream
+drive: dp3265s
+clk_div: 4
+rgb_order: BGR

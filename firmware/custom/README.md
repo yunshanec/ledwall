@@ -8,7 +8,9 @@ custom/
   README.md        this file
   example/         worked examples — copy one to start
     panels/          hello, railboard
-    configs/         panel.yml, and one per P1.25 module: argo-p1.25.yml, myled-p1.25.yml
+    configs/         panel.yml, and one per module: argo-p1.25.yml,
+                     myled-p1.25.yml, p2.5-128x64-icn2037bp.yml,
+                     p2.5-175x86-dp3265s.yml
   <your-name>/
     panels/        on-panel programs (.yaml)  -> compiled into the firmware
     configs/       panel layouts (.yml)       -> baked in with --default-config

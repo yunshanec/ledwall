@@ -10,17 +10,24 @@ the wire — not fast and slow versions of one protocol.
 *LED modules*. They are separate purchases and separate risks. Conflating them
 is how a wall gets ordered against hardware that cannot drive it.
 
+For a **concise, machine-checked panel/driver registry** (one YAML per proven
+panel, driver-IC signal maps, current preset/config/bitstream and the
+add-a-new-panel checklist), see [`../hardware/README.md`](../hardware/README.md).
+Run `./build.sh panel-catalog` after changing one. The long-form bring-up
+records below remain the source for *why* a timing value or pin mapping was
+chosen.
+
 ## The two families
 
 | | shift-register (`hub75`) | S-PWM (`icn1065`) |
 |---|---|---|
-| Driver ICs | MBI5124, ICN2038S and similar | Depuw **DP3264S**, Chipone **ICND1065L** (both lit), NovaStar **DP3364S** (table only) |
+| Driver ICs | MBI5124, ICN2038S, **ICN2037BP** and similar | Depuw **DP3264S**, Chipone **ICND1065L**, Depuw **DP3265S** (all lit), NovaStar **DP3364S** (table only) |
 | Who makes the greyscale | **the card**, as bit planes / BCM + a gamma LUT in fabric | **the chip**, from a 12-bit word per LED |
 | Row stepping | parallel `A`–`E` address lines from the card | **`OE` pulses step a counter inside the chip**; VSYNC resets it |
 | Start-up | none | **a register table** (13 on the DP3264S, 38 on the ICND1065L), one register re-sent every frame behind a `PRE_ACT` unlock -- commands are `LAT` pulse widths |
 | Typical advertised specs | 8-bit grey, refresh to ~2 kHz | **13–16 bit grey, refresh above ~3 kHz** |
-| Connector here | HUB75 / HUB75E, 16-pin | HUB320, 26-pin (also HUB75E on other modules) |
-| Status | **proven**, in daily use | **proven** on two modules from two makers: ARGO's (in daily use) and Myled's (working, seen on glass 2026-11-18) — see the records below |
+| Connector here | HUB75 / HUB75E, 16-pin | HUB320, 26-pin (also HUB75 on the 5A-75E for the 175x86 DP3265S module) |
+| Status | **proven**, in daily use | **proven** on three modules: ARGO's (in daily use), Myled's (2026-11-18), and the 5A-75E P2.5 DP3265S/ICND2018AP high-refresh module (nominal 172x86, measured 175x86, 2026-12-19) — see the records below and `hardware/panels/` |
 
 **The "advertised specs" row is the quick test when reading a spec sheet.** Anything
 advertising 13–16 bit greyscale or refresh above about 3 kHz is almost
@@ -722,58 +729,76 @@ blanking (`row_ser.bk_w`). Not yet chased.
 
 ---
 
-## P2.5 128x64 DP3265S + ICND2018AP — bring-up log
+## P2.5 175x86 DP3265S + ICND2018AP — bring-up log
 
-First connected 2026-12-19 on a 5A-75E, J1, with gateware 3.7.0 / firmware
-5.9.0 and preset `128x64-dp3265s` (one output, two RGB groups, 1/32 scan,
-`clk_div 4`). **The panel lights, but the mapping is not finished.**
+Connected 2026-12-19 on a 5A-75E, J1, with gateware 3.7.0 / firmware 5.9.0.
+The module is **175 columns x 86 rows, 1/43 scan, two RGB groups**, not the
+128x64/1/32 first assumed, and not the 172x86 or 174x86 guessed on the way.
 
 | | |
 |---|---|
 | Column driver | Depuw **DP3265S**, 16 channel, 1–64 scan, 14-bit; table `dp3265s` |
-| Row driver | Chipone **ICND2018AP**, 8-channel PMOS + 74HC595, four cascaded for 32 rows |
-| Panel | P2.5, 128 x 64, HUB75, 1/32 scan, two RGB groups |
-| Firmware / gateware | 5.9.0 / 3.7.0 (`128x64-dp3265s` is a new preset; no earlier image drives it) |
-| Data | SRAM test only; the 5A-75E's flash still holds the previous 2x1 plain-HUB75 image |
+| Row driver | Chipone **ICND2018AP**, 8-channel PMOS + 74HC595; six cascaded (48 outputs) for 43 rows |
+| Panel | P2.5, 175 visible x 86, HUB75, 1/43 scan, two RGB groups |
+| Firmware / gateware | 5.9.0 / 3.7.0 (`175x86-dp3265s` preset, one output, `clk_div 4`) |
+| Bitstream / config | `bitstreams/175x86-dp3265s.bit`, `custom/example/configs/p2.5-175x86-dp3265s.yml` |
+| Flash | bitstream at 0x0, FBI-wrapped firmware at 0x100000; power-cycle boot verified |
 
-What is known to work:
+The column chain is **eleven** DP3265S (176 channels, 175 visible): one spare
+channel at the start and none at the end. `columns=176`,
+`visible_columns=175`, `chain_lead=1`; the line buffer leaves chain entry 0
+blank and puts framebuffer column 0 in entry 1, with image column 174 in
+chain column 175. The row chain is **six** ICND2018AP (48 bits, 43 used); the
+token injected at row 0 walks the 43 active positions, and the old token
+exits through the five spare outputs. The two groups are the stacked
+top/bottom 43-row strips (natural `g*scan` offsets; the 16-pixel
+`group_origin` CSRs are not used because they cannot express 43).
 
-* The DP3265S register grammar, W12/W4 row pulses and the 16-bit data path.
-  The card reports `spwm_configured: "dp3265s"`, `row_ser = 1066125`.
-* The ICND2018AP row chain. HUB75 A/B/C are driven as **A=~BK (DCLK),
-  B=LCK (RCLK), C=DIN**; the mapping and timing are now per-chip fields
-  (`row_a_src`, ... in `spwm_chips.py`) rather than only live `/api/rowser`
-  state. `row_din` is 0 for this panel.
-* Colour: the eight-bar test with RGB came out B/G/R/C/Y/M/W/light-blue; with
-  **`rgb_order: BGR`** it is R/G/B/Y/C/M/W/orange. The S-PWM stage's
-  `rgb_order` CSR is present and the layout honours it.
-* Group origins: the module's two groups are the top/bottom 32-row strips,
-  `group_origins: 0,0 0,32`. The explicit config line is required for the test
-  image; the preset-origin path is still being checked.
-* A BGR, explicit-origin layout is
-  `custom/example/configs/p2.5-128x64-dp3265s.yml`; the new bitstream is
-  `bitstreams/128x64-dp3265s.bit`.
+What is confirmed on glass:
 
-Open on this module:
+* DP3265S registers: 0x02 = 0x2a (43 scan), 0x03 = 0x2c (45 display groups),
+  0x04 = 0x20; 4*(0x04+1)*(0x03+1) = 5940 levels (13 bits). 45 passes x 43
+  rows x 64 clocks = 123840 clocks against 121088 for one data frame, leaving
+  room for the prefix. `vsync_align=1` keeps VSYNC on a pass boundary.
+* **`sweep_adv=0`** on this part. With 1 the picture shifted one column left
+  and the last channel of each row carried into the row below (a white line
+  through the vertical centre); 0 aligns both borders and removes the line.
+* **`chain_lead=1` / 175 columns.** A 176-wide image with sweep_adv=0 lost
+  its left white border and kept the right border at chain column 175; a
+  left-edge ruler with `chain_lead=2` showed one black column followed by
+  image column 0 at chain column 2. `chain_lead=1` put the white border at
+  the left edge, but at `visible_columns=174` the rightmost physical column
+  stayed black: chain column 175 is visible too. The final 175x86 config uses
+  chain 1..175 and shows the white border on both edges.
+* **`rgb_order: BGR`** (RGB gives B/G/R/C/Y/M/W/light-blue; BGR gives
+  R/G/B/Y/C/M/W/orange).
+* The ICND2018AP row chain: HUB75 A/B/C = **A=~BK (DCLK), B=LCK (RCLK),
+  C=DIN**; `row_ser = 1066125`, `row_din = 0`. The top/bottom split test
+  (43 red rows, 43 blue rows, yellow/green boundary) is correct.
+* A uniform grey field is even across all 86 rows; the earlier dim bands at
+  the 43-row group edges were the wrong 1/32-scan / 64-pass timing, not a
+  row-driver fault.
+* DMA and the web spectrum studio stream at 175x86; `/api/status` reports
+  `dma_pixels: 15050`, `underruns: 0`, `module_mismatch: 0`. The studio's
+  resolution selector defaults to 175x86.
 
-* **The first ~32 columns of full-width content are dark.** The framebuffer is
-  full width (`/api/fbdump`), the red line at image column 0 appears at the
-  left edge of the lit area, and the magenta line at column 127 is off the
-  panel. That is a 32-column data offset, not a dead framebuffer. `sweep_adv`
-  values 3 and 4 did not remove it (3 also produced an extra red line); the
-  table stays at `sweep_adv=1`. A white field shows the same band.
-* There is a row-brightness/overlap band: the user sees the first/last ~11
-  rows of each 32-row group dimmer than the middle, and a white field does not
-  look completely even. This is not yet separated between the ICND2018AP row
-  timing and the panel's own scan-pulse/gain behaviour.
-* The two v5.9.0 banners seen on the first grid were before the explicit group
-  origins; confirm a single banner on the next grid capture.
-* Per-module DP3265S register values are the DP3153S/DP3264S-family starting
-  points, not a fitted table; brightness/ghost/current values are not tuned.
-* The image is running from FPGA SRAM via the TFTP `boot.bin`; the new pair has
-  not been written to flash. A power cycle reverts to the old 2x1 HUB75 image.
+History of the wrong numbers, kept because it is the useful part:
 
-The next step is to measure whether the 32-column offset is in the DP3265S
-chain order or in the row-chain/serialiser alignment, then fit the registers
-on glass. Do not mark this module proven until the offset, the row brightness
-and a single-banner grid are all confirmed.
+* The first 128x64/1/32 reading left 46 columns un-driven; the "~32-column
+  dark band" was that width difference, never a data offset.
+* 172x86 with the 176-channel chain still left columns un-driven. The
+  left-edge ruler fixed the start at chain column 1; the black rightmost
+  column at 174 then fixed the end at chain column 175, hence 175 visible.
+* The two v5.9.0 banners on the first grid were the pre-group-origin frame;
+  the final stacked layout shows one banner per panel.
+
+Still to do:
+
+* Fit the DP3265S per-module register values (brightness/ghost/current); the
+  shipped values remain the DP3153S/DP3264S-family starting points.
+* The golden image at 0x200000 is not written, so OTA bitstream updates are
+  refused with NoGolden.
+
+Do not confuse the module with the older P2.5-12864 pair: that one is
+ICN2037BP/ICN2012, 128x64, 1/32 scan, and uses the plain HUB75 output stage
+with the 2x1 GBR layout.

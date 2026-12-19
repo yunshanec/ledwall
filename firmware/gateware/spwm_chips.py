@@ -373,22 +373,34 @@ DP3364S = SpwmChip(
 # endpoints are for. 0x08 is 100% current (0x7F), not the DP3264S module's
 # 150% (0xBF): this is a first-light default, not a tuned white point.
 #
-# The panel this table is for is a 128x64 1/32 HUB75 module with two RGB
-# groups, paired with a Chipone ICND2018AP row switch. The ICND2018AP is an
-# 8-channel PMOS power switch with an integrated 74HC595 (SDI/DCLK/RCLK): four
-# cascaded parts make the 32 rows. HUB75 pins A/B/C carry DCLK/RCLK/SDIN (the
-# mapping reported for ICND2018 panels by the ESP32-HUB75 issue #805). The
-# existing row_ser generator is DIN/LCK/BK, so drive A with the inverted BK,
-# B with the delayed LCK, and C with DIN: DCLK then rises after DIN is stable
-# and RCLK latches after DCLK. `BK` is therefore the shift clock's low window
-# here, not a blanking pulse. The old RT5958 mapping stays the default for
-# every other table. This needs validation on glass; the mapping is live
-# through /api/rowser if the panel is wired differently.
+# The panel this table is for is the 175x86 1/43-scan HUB75 module with two
+# RGB groups, paired with Chipone ICND2018AP row switches. It has eleven
+# DP3265S per column chain (176 channels, 175 visible: one spare at the
+# start) and six ICND2018AP (48 outputs, 43 used). The ICND2018AP is an 8-channel
+# PMOS power switch with an integrated 74HC595 (SDI/DCLK/RCLK); at 8 channels
+# per part, 43 rows need six cascaded parts. HUB75 pins A/B/C carry
+# DCLK/RCLK/SDIN (the mapping reported for ICND2018 panels by the
+# ESP32-HUB75 issue #805). The existing row_ser generator is DIN/LCK/BK, so
+# drive A with the inverted BK, B with the delayed LCK, and C with DIN: DCLK
+# then rises after DIN is stable and RCLK latches after DCLK. `BK` is
+# therefore the shift clock's low window here, not a blanking pulse. The old
+# RT5958 mapping stays the default for every other table. The mapping was
+# confirmed on glass 2026-12-19 and remains live through /api/rowser if a
+# panel is wired differently.
 DP3265S = SpwmChip(
     name="dp3265s",
     regs=[
-        (0x021f, 0x021f, 0x021f),   # LINE_SET 31 -> 32 scan lines
-        (0x033f, 0x033f, 0x033f),   # GROUP_SET 63 -> 64 display passes
+        (0x022a, 0x022a, 0x022a),   # LINE_SET 42 -> 43 scan lines (the panel)
+        # GROUP_SET 44 -> 45 display groups. This is NOT the DP3153S default
+        # 64: it is chosen so one data frame fits the scanner's display cycle.
+        # The panel is 176 chain pixels x 43 scan x 2 groups = 15136 pixels =
+        # 121088 panel clocks per data frame. With row_slot 64 and scan 43, 45
+        # passes take 45*43*64 = 123840 clocks, leaving room for the frame
+        # prefix; 44 passes (0x2b) would be 121088 exactly and the prefix
+        # would push VSYNC past the W12 boundary.
+        # 4*(0x04+1)*(0x03+1) = 5940 PWM levels -> 13 bits, which is what the
+        # gateware emits (grey_bits is derived from these two registers).
+        (0x032c, 0x032c, 0x032c),   # GROUP_SET 44 -> 45 display passes
         (0x0420, 0x0420, 0x0420),   # PWM_WIDTH 32 -> 132 GCLK per row
         (0x0534, 0x0534, 0x0534),   # elimination timing defaults
         (0x0642, 0x0642, 0x0642),   # PLL_DIV (GCLK x3)
@@ -405,20 +417,36 @@ DP3265S = SpwmChip(
     slots=1, rot_slot=0, mid_latch=False,
     scan_reg=0x02, scan_mask=0x3F,
     bright_reg=0x08, bright_max=0x7F,
-    capture_scan=32,
+    # 175 visible columns on an 11-chip (176-channel) chain, 86 rows at 1/43
+    # scan. The chain has one unused channel at the start (the 175x86-dp3265s
+    # preset's chain_lead=1/visible_columns=175); the six ICND2018AP row
+    # switches (48 bits) have five unused rows. Both are chain padding the
+    # geometry accounts for.
+    capture_scan=43,
     row_pulse=4, row_pulse_first=12,
     data_latch=1,
     row_serial=1,
     row_a_src=2, row_b_src=1, row_c_src=0, row_inv=1,
     row_lck_dly=2, row_lck_w=1, row_bk_w=1,
     row_slot=64,
-    sweep_adv=1,
+    # 0 on this part, MEASURED ON GLASS 2026-12-19 with the 176-wide color
+    # bars. sweep_adv=1 (the DP3264S value) shifted the whole picture one
+    # column left and made the last channel of each row carry into the next
+    # row, which showed as a white line through the middle of the image.
+    # With 0 the left/right borders land where the framebuffer says they
+    # should. The pointer+1 behaviour of the DP3264S does not apply here.
+    sweep_adv=0,
+    # The data frame period now matches a whole number of scan passes; align
+    # VSYNC to a pass boundary so it cannot drift into the middle of the
+    # chip's 43-row scan (the fault that scrolled the ICND1065L).
+    vsync_align=1,
     pwm_range_from_regs=True,
     source="DP3265S Rev2.3 datasheet (grammar/W12/W4/1-64 scan/14-bit), "
            "DP3153S Rev1.0 default register values for the fields the "
            "DP3265S sheet does not list",
-    note="initial 128x64 1/32 DP3265S + ICND2018AP support; not yet lit on "
-         "glass. Row chain: A=~BK (DCLK), B=LCK (RCLK), C=DIN.",
+    note="175x86 1/43-scan DP3265S + ICND2018AP; 176-channel column chain "
+         "(175 visible, one spare at the start) and 48-bit row chain (43 used). "
+         "Row chain: A=~BK (DCLK), B=LCK (RCLK), C=DIN.",
 )
 
 

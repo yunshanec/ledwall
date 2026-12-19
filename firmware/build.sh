@@ -1450,6 +1450,7 @@ TARGETS:
     build-all       Build bitstreams for ALL panel sizes + firmware
     firmware        Build the Rust firmware
     pac             Regenerate the Peripheral Access Crate (after SoC changes)
+    panel-catalog   Validate hardware/panels against gateware presets and configs
     sram            Program FPGA via JTAG (temporary, uses --panel to select bitstream)
     flash           Write BITSTREAM to SPI flash via JTAG (persistent, uses --panel)
     recover         A card that will not configure: erase the bitstream region,
@@ -1823,6 +1824,11 @@ for target in "${TARGETS[@]}"; do
             print_header "Regenerating S-PWM chip tables for the firmware"
             check_docker_image
             docker_run "python3 tools/gen_spwm_tables.py"
+            ;;
+        panel-catalog|hardware)
+            print_header "Validating the hardware panel catalog"
+            check_docker_image
+            docker_run "python3 tools/panel_catalog.py --check"
             ;;
         pinwalk)
             # Build the pin-walker and flash it. This REPLACES the running

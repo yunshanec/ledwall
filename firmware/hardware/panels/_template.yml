@@ -1,0 +1,63 @@
+# Copy to <id>.yml, fill every field, and run:
+#   ./build.sh panel-catalog
+# See ../README.md for the workflow. Files starting with "_" are skipped by
+# the catalog validator.
+id: replace-me-with-a-stable-id
+name: Human-readable panel name
+aliases: []
+status: bring_up                 # bring_up | proven | retired
+proven_on: null                  # "YYYY-MM-DD" when status: proven
+refresh_class: plain_hub75      # plain_hub75 | spwm
+nominal: {columns: 0, rows: 0}   # supplier / label geometry
+measured: {columns: 0, rows: 0}  # geometry confirmed on the glass
+# geometry_note is required when nominal and measured differ.
+scan: 0
+rgb_groups: 2
+output_stage: hub75              # hub75 | icn1065
+
+column_driver:
+  part: ""
+  family: ""                     # shift-register | S-PWM
+  channels: 16
+
+row_driver:
+  part: ""
+  family: ""
+  chips: 0
+  outputs: 0
+  used: 0
+
+signals:
+  rgb: {}
+  row: {}
+  clk: ""
+  lat: ""
+  oe: ""
+  row_serial: null               # dict for S-PWM serial row chains
+
+column_chain:
+  chain_columns: 0
+  chips: 0
+  channels_per_chip: 16
+  visible_columns: 0
+  lead_unused: 0
+  tail_unused: 0
+
+row_chain:
+  type: ""                       # parallel_address | serial_74hc595
+  bits: null
+  scan_used: 0
+
+gateware:
+  preset: replace-me             # key in gateware/colorlight.py PANELS
+  chip_table: null               # key in gateware/spwm_chips.py CHIPS for S-PWM
+  outputs: 1
+  firmware_outputs: 1
+  color_order: RGB               # RGB/RBG/GRB/GBR/BRG/BGR
+
+layout:
+  config: custom/example/configs/replace-me.yml
+  bitstream: bitstreams/replace-me.bit
+
+notes: []
+references: []

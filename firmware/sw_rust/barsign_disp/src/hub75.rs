@@ -1,7 +1,7 @@
 use litex_pac as pac;
 
 const CHAIN_LENGTH: u8 = 1;  // Matches chain_length_2=0 in gateware (1 panel per output)
-pub const OUTPUTS: u8 = 6;
+pub const OUTPUTS: u8 = 1;
 
 // Growing the wall means changing FOUR things together: the bitstream
 // (`--outputs N --chain-length M`), the regenerated PAC, the two constants

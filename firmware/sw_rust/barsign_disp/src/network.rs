@@ -4172,13 +4172,19 @@ unsafe fn api_rowrot(req: &HttpRequest, resp: &mut HttpResponse) {
         }
     };
     // The fetch wraps at the build's scan count, so a rotation is wrong at a
-    // smaller runtime one.
+    // smaller runtime one -- and it wraps by bit truncation, so the count has
+    // to be a power of two. The 43-row DP3265S panel runs with rotation 0.
     if n != 0 {
         if let Some((_, s)) = (*HUB75_PTR).geometry() {
             if s != crate::layout::RT_MAX_SCAN {
                 resp.data.extend_from_slice(b"HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\nrow_rot needs the build's own scan count").ok();
                 return;
             }
+        }
+        let scan = effective_scan(&*HUB75_PTR, &*LAYOUT_PTR);
+        if scan == 0 || (scan & (scan - 1)) != 0 {
+            resp.data.extend_from_slice(b"HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\nrow_rot needs a power-of-two scan count").ok();
+            return;
         }
     }
     let regs = (*HUB75_PTR).regs();

@@ -98,10 +98,10 @@ static DP3264S_REGS: [Row; 13] = [
 static DP3264S_WRAPPERS: [Row; 0] = [];
 
 // dp3265s: DP3265S Rev2.3 datasheet (grammar/W12/W4/1-64 scan/14-bit), DP3153S Rev1.0 default register values for the fields the DP3265S sheet does not list
-// initial 128x64 1/32 DP3265S + ICND2018AP support; not yet lit on glass. Row chain: A=~BK (DCLK), B=LCK (RCLK), C=DIN.
+// 175x86 1/43-scan DP3265S + ICND2018AP; 176-channel column chain (175 visible, one spare at the start) and 48-bit row chain (43 used). Row chain: A=~BK (DCLK), B=LCK (RCLK), C=DIN.
 static DP3265S_REGS: [Row; 13] = [
-    Row { r: 0x021f, g: 0x021f, b: 0x021f },
-    Row { r: 0x033f, g: 0x033f, b: 0x033f },
+    Row { r: 0x022a, g: 0x022a, b: 0x022a },
+    Row { r: 0x032c, g: 0x032c, b: 0x032c },
     Row { r: 0x0420, g: 0x0420, b: 0x0420 },
     Row { r: 0x0534, g: 0x0534, b: 0x0534 },
     Row { r: 0x0642, g: 0x0642, b: 0x0642 },
@@ -243,16 +243,16 @@ pub static CHIPS: [Chip; 4] = [
         row_bk_w: 1,
         row_lck_dly: 2,
         row_rot: 0,
-        vsync_align: 0,
+        vsync_align: 1,
         chan_rev: 0,
         chan_xor: 0,
-        sweep_adv: 1,
-        passes_m1: 63,
+        sweep_adv: 0,
+        passes_m1: 44,
         scan_reg: 0x02,
         scan_mask: 0x3f,
         bright_reg: 0x08,
         bright_max: 0x7f,
-        capture_scan: 32,
+        capture_scan: 43,
     },
     Chip {
         name: "dp3364s",

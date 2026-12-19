@@ -1,0 +1,94 @@
+# Plain-HUB75 ("普刷") panel record. See ../README.md for the schema and
+# the add-a-panel checklist; the catalog is validated against gateware by
+# tools/panel_catalog.py.
+id: p2.5-128x64-icn2037bp
+name: P2.5 128x64 普刷（ICN2037BP 列 + ICN2012 行）
+aliases:
+  - P2.5-12864-32S-V4.4
+  - 普刷 128x64
+  - plain-HUB75 64x128
+status: proven
+proven_on: "2026-12-17"
+refresh_class: plain_hub75
+nominal:
+  columns: 128
+  rows: 64
+measured:
+  columns: 128
+  rows: 64
+scan: 32
+rgb_groups: 2
+output_stage: hub75
+
+column_driver:
+  part: ICN2037BP
+  family: shift-register
+  channels: 16
+
+row_driver:
+  part: ICN2012
+  family: binary-row-decoder
+  address_lines: 5
+  note: "HUB75 A-E are decoded on the module; the receiver card supplies the address, not a serial row chain."
+
+# What the HUB75 pins do for this board. The E line is the 5th address bit
+# because the panel is 1/32 scan.
+signals:
+  rgb:
+    R1: group 0 red data
+    G1: group 0 green data
+    B1: group 0 blue data
+    R2: group 1 red data
+    G2: group 1 green data
+    B2: group 1 blue data
+  row:
+    A: row address bit 0
+    B: row address bit 1
+    C: row address bit 2
+    D: row address bit 3
+    E: row address bit 4
+  clk: column shift clock
+  lat: column latch
+  oe: output enable
+  row_serial: null
+
+column_chain:
+  chain_columns: 128
+  chips: 8
+  channels_per_chip: 16
+  visible_columns: 128
+  lead_unused: 0
+  tail_unused: 0
+
+row_chain:
+  type: parallel_address
+  address_lines: 5
+  scan_used: 32
+  bits: null
+
+gateware:
+  preset: 128x64
+  chip_table: null
+  outputs: 6
+  firmware_outputs: 6
+  color_order: GBR
+
+layout:
+  # Proven on the bench as a 2x1 pair; the 1x1 example is the same panel
+  # on J1 using the same 6-output bitstream.
+  proven_config: custom/bench-2x1.yml
+  proven_grid: 2x1
+  example_config: custom/example/configs/p2.5-128x64-icn2037bp.yml
+  example_grid: 1x1
+  bitstream: bitstreams/128x64.bit
+  firmware: "5.8.5 (2x1 / GBR baked)"
+
+notes:
+  - "Bit-plane greyscale is generated on the card; there is no S-PWM register table or serial row protocol."
+  - "Verified on glass 2026-12-17 as the 2x1 pair with the 5A-75E plain-HUB75 bitstream; rgb_order GBR is required."
+  - "This is the old bench panel, not the current 175x86 high-refresh module; the card flash must be rebuilt/reflashed with the 128x64 bitstream to use it."
+
+references:
+  - _bench/RUNBOOK.md
+  - firmware/docs/PANELS.md
+  - firmware/custom/bench-2x1.yml

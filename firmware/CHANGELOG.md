@@ -5,22 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [5.9.0] - 2026-12-19 — firmware 5.9.0 / gateware 3.7.0: initial DP3265S + ICND2018AP support
+## [5.9.0] - 2026-12-19 — firmware 5.9.0 / gateware 3.7.0: DP3265S + ICND2018AP panel support
 
-**Bring-up, not a finished module.** The 128x64 P2.5 panel with Depuw DP3265S
-column drivers and Chipone ICND2018AP row switches now lights on the 5A-75E
-through the S-PWM output stage, but the column mapping is not finished: the
-first ~32 columns of the panel are still dark for full-width content. The
-panel is being tested from SRAM, not flashed.
+The P2.5 module is **175 x 86 at 1/43 scan**, two RGB groups. The bring-up
+assumed 128x64 at 1/32, then 172x86, then 174x86; the "32-column dark band"
+was the width difference, and the final black rightmost column at 174 was the
+last visible chain channel (175). The mapping was measured with a left-edge
+ruler plus that right-hand column and is now fixed end to end.
 
 ### Added
 - **`dp3265s` S-PWM chip table** (`gateware/spwm_chips.py`): 16 channels,
   1–64 scan, 14-bit, 13 registers, W12/W4 ROW pulses, one register per frame.
-  The register values start from the DP3153S Rev1.0 defaults (the DP3265S
-  sheet publishes the grammar but not a register table); they still need
-  module-specific fitting.
-- **`128x64-dp3265s` 5A-75E preset**: two RGB groups, 32 scan, clk_div 4,
+  43 scan lines; 45 display groups (`reg 0x03 = 0x2c`) so one data frame fits
+  the 43-row scanner cycle and the grey range is 4*(0x04+1)*(0x03+1) = 5940
+  levels (13 bits). `sweep_adv=0` and `vsync_align=1` for this part. Register
+  values otherwise start from the DP3153S Rev1.0 defaults; they still need
+  per-module fitting.
+- **`175x86-dp3265s` 5A-75E preset**: 176 hardware columns (eleven 16-channel
+  DP3265S), 175 visible columns with `chain_lead: 1` (one spare channel at
+  the start, none at the end), 86 rows at 1/43 scan, two groups, clk_div 4,
   one output. The HUB75 bit-plane path could not drive this panel.
+- **Stacked group mode and source-column padding** in `Icn1065Display` /
+  `Icn1065LineBuffer`: the groups of a stacked module use natural g*scan
+  offsets instead of the 16-pixel `group_origin` CSRs, which cannot express
+  43; the line buffer can leave leading/trailing chain entries blank while
+  the pixel source fetches only the visible columns. Odd scan counts use the
+  existing three-slot/pipelined line buffer (`EXP_PIPELINE=1 EXP_TRIPLE=1`).
 - **Per-chip serial row-chain mapping/timing**: `row_a_src`/`row_b_src`/
   `row_c_src`, `row_inv`, `row_lck_w`, `row_bk_w`, `row_lck_dly` now live on
   `SpwmChip`, are the gateware's `row_ser` reset values, and are written by
@@ -30,32 +40,52 @@ panel is being tested from SRAM, not flashed.
   only GROUP0/1 origins, and naming GROUP2/3 made the first 5a-75e-spwm
   firmware build fail. Two-group builds now compile; four-group E320 builds
   keep the extra accessors.
+- **Panel/driver registry** (`hardware/README.md`, `hardware/panels/*.yml`,
+  `tools/panel_catalog.py`): records the two proven 5A-75E modules — the
+  plain 128x64 ICN2037BP/ICN2012 pair and the high-refresh DP3265S/
+  ICND2018AP module (nominal 172x86, measured 175x86) — with their different
+  HUB75 signal maps, driver tables, presets, configs, bitstreams and output
+  counts. `./build.sh panel-catalog` validates the records against
+  `gateware/colorlight.py` and `gateware/spwm_chips.py`; a template and the
+  add-a-panel checklist are in `hardware/README.md`.
 
 ### Findings on glass
-- The image appears through the DP3265S command grammar and the ICND2018AP
-  row chain; `spwm_configured` reads `dp3265s`, and the serial mapping reads
-  back as A=2/B=1/C=0, inv=1, lck_dly=2.
+- **175 columns, not 172 or 174.** A 176-wide image on the 176-channel chain
+  showed image column 0 red at the very left (the white border lost) and the
+  right border at chain column 175. A left-edge ruler with `chain_lead: 2`
+  then showed one black column followed by the white/red/green ruler at
+  image column 0; `chain_lead: 1` put the white border at the left edge. At
+  visible_columns=174 the rightmost physical column still stayed black:
+  chain column 175 is visible too. visible_columns=175, chain_lead=1 uses
+  chain 1..175 with only chain 0 spare, and the white border is on both
+  edges.
+- **`sweep_adv=0`**, not 1. With 1 the whole picture shifted one column left
+  and the last channel of each row carried into the row below, visible as a
+  white line through the vertical centre; 0 lands the borders where the
+  framebuffer says they should. The DP3264S pointer+1 behaviour does not
+  apply to this part.
+- The two RGB groups are the stacked top/bottom 43-row strips. Natural
+  g*scan offsets show the upper 43 rows red and the lower 43 blue with the
+  yellow/green boundary in the middle; the group_origin CSRs are not used.
 - **This panel needs `rgb_order: BGR`.** With RGB the eight test bars came out
   B/G/R/C/Y/M/W/light-blue; BGR made them R/G/B/Y/C/M/W/orange. The S-PWM
   stage's `rgb_order` CSR works for 2-group builds; the old comment saying it
   did not was stale.
-- **State `group_origins: 0,0 0,32` explicitly.** With the explicit origins
-  the two RGB groups showed distinct red/blue halves. The default preset
-  origins did not behave that way in the initial test and are still under
-  investigation.
-- `sweep_adv=3` did not remove the first-columns dark band and produced an
-  extra red line in the line test; `sweep_adv` is not the missing mapping.
-  The current table keeps `sweep_adv=1`.
-- A white field shows the same ~32-column dark band on the left (in the
-  landscape orientation) and the panel has brightness bands around the row
-  edges; neither is a framebuffer problem (`/api/fbdump` is full width).
+- A uniform grey field is even across all 86 rows; the earlier brightness
+  bands around the 43-row group edges were the 1/32-scan / 64-pass timing
+  mismatch, cured by 43 scan and 45 display groups.
+- DMA and the web spectrum studio stream correctly at 175x86 (DMA pixels
+  15050/frame, underruns 0); the studio now has a resolution selector and
+  defaults to 175x86.
+- **Flashed and power-cycle verified.** Bitstream at flash offset 0x0 and the
+  FBI-wrapped firmware at 0x100000; with the TFTP server off the card still
+  boots to the baked 175x86 layout after a power cycle.
 
-### Pending
-- Resolve why full-width content loses ~32 columns on the glass.
-- Resolve the row brightness/overlap bands and confirm the two group origins
-  without a pre-set layout.
-- Fit the DP3265S per-module register values and row/driver timing, then
-  flash the pair and remove the SRAM-only caveat.
+### Remaining
+- Fit the DP3265S per-module register values (brightness/ghost/current);
+  the shipped values are still the DP3153S starting points.
+- The golden image at 0x200000 is not written, so OTA bitstream updates are
+  still refused with NoGolden.
 
 ## [5.8.5] - 2026-11-19 — firmware 5.8.5: a card that boots into a running stream presents its frames
 

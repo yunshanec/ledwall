@@ -147,9 +147,16 @@ turned out to be public all along, filed under "DDR2").
 > the single module on our bench. PANELS.md has the five questions to ask
 > before ordering.
 
+Panel records, driver-IC signal maps and the proven gateware/config/bitstream
+set are managed in **[`hardware/README.md`](hardware/README.md)** (one YAML per
+panel under `hardware/panels/`). After changing a panel, run
+`./build.sh panel-catalog` to check the catalog against the gateware presets
+and configs.
+
 | Module | Driver IC | Preset | Status |
 |---|---|---|---|
-| Generic HUB75 128x64, 1/32 scan | shift-register constant-current (FM6126-class) | `128x64` | **proven** |
+| **P2.5-12864-32S 128x64, 1/32 scan** (普刷, plain HUB75) | **ICN2037BP** column shift-register + **ICN2012** row decoder | `128x64` (5A-75E, 6 outputs, 2x1 bench pair) | **proven**: 2x1 GBR pair, bitstream `bitstreams/128x64.bit`; see `hardware/panels/p2.5-128x64-icn2037bp.yml` |
+| **P2.5 172x86 高刷, 1/43 scan** (DP3265S + ICND2018AP) | **DP3265S** 16-channel S-PWM + **ICND2018AP** 74HC595 row chain (6 chips, 48 bits/43 used) | `175x86-dp3265s` (5A-75E, 1 output) | **proven 2026-12-19**: nominal 172x86, measured **175x86** on this unit; 13-bit grey, 45 display groups, `sweep_adv=0`, chain lead 1; bitstream `bitstreams/175x86-dp3265s.bit`, flashed and power-cycle boot verified. See `hardware/panels/p2.5-172x86-dp3265s.yml` |
 | **ARGO P1.25 320x160 mm, 256x128, 1/64 scan** (`XP1.25-5958S-256X128-64S`) | **DP3264S** S-PWM + 5958 row shift register | `256x128-dp3264s-hub320` on the E320 | **proven**: geometry, 13-bit colour, on-board programs, live value push, and streaming to **four outputs** (256x512, the modules stacked J1 to J4) at 20 fps with 0 underruns. A full four-module frame is 270 wide `'B','W'` chunks |
 | **Myled P1.25 320x160 mm, 128x256 as scanned (mounts a quarter turn), 1/64 scan** | **ICND1065L** S-PWM + ICND1028AP row switch | `128x256-icnd1065l-hub320` on the E320 (`PANEL=128x256-icnd1065l-hub320 exp/build-rt.sh`; layout `custom/example/configs/myled-p1.25.yml`) | **working, seen on glass** (gateware 3.6.3 / firmware 5.8.3, 2026-11-18): test grid upright and whole at `rotate: 90`, streams with 0 underruns at 63 Hz, on the vendor's per-colour registers (a white balance, about 63% of our table's brightness; `docs/PANELS.md`). Two modules side by side on one card, 512x128; a larger wall of them is untested. Needs gateware >= 3.1.0 (serial bus on HUB320 pins 20/21) |
 | Other ICND1065L / ICND1065S modules | ICND1065 | `256x128-icnd1065` and friends | **untested** -- those presets build, no module has been connected to them; `ICND1065(AP)` is not driven |

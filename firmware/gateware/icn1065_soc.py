@@ -105,7 +105,8 @@ class Icn1065Display(Module, AutoCSR):
     def __init__(self, pins_common, pins, sdram, columns=256, rows=128,
                  scan=64, n_outputs=9, clk_div=4, groups=GROUPS_HUB75,
                  gamma=True, chip="icnd1065", pix_bits="auto",
-                 module_w=None, module_h=None, group_origins=None):
+                 module_w=None, module_h=None, group_origins=None,
+                 visible_columns=None, chain_lead=0):
         chip_desc = (chip if hasattr(chip, "regs")
                      else CHIPS[chip]).with_scan(scan)
         rows_per_frame = scan
@@ -131,27 +132,77 @@ class Icn1065Display(Module, AutoCSR):
         # come from the panel preset as defaults and the origins are also
         # CSRs, so a module wired differently is a line in its layout config
         # rather than a bitstream.
-        module_w = columns if module_w is None else module_w
+        # `columns` is one group's FULL hardware chain: whole 16-channel
+        # chips, so always a multiple of 16. The glass does not have to use
+        # all of the last chip: 172 visible columns need 11 DP3265S (176
+        # channels) with four outputs unconnected. Keep the chain length for
+        # the serialiser/line buffer and the visible width for everything
+        # that describes the picture. The unused channels are simply the last
+        # few in section `columns/16 - 1`; the pixel source fetches the extra
+        # columns (from the next row) but they drive no LED.
+        if visible_columns is None:
+            visible_columns = columns
+        module_w = visible_columns if module_w is None else module_w
         module_h = rows if module_h is None else module_h
-        assert module_w * module_h == columns * rows, (
-            f"module {module_w}x{module_h} is not {columns}x{rows} pixels "
-            f"rearranged ({module_w * module_h} vs {columns * rows})")
-        assert module_w % columns == 0 and module_h % scan == 0, (
+        assert 0 < visible_columns <= columns, (
+            f"visible width {visible_columns} must be between 1 and the "
+            f"chain length {columns}")
+        assert columns % 16 == 0, (
+            f"{columns} chain columns is not a whole number of 16-channel chips")
+        assert columns - visible_columns < 16, (
+            f"{columns - visible_columns} unused channels spill past the last "
+            f"16-channel chip; the chain is not a whole number of chips")
+        # Spare channels can be at the START of the chain as well as the end.
+        # The DP3265S module's first chip has channels 0-3 unconnected, so the
+        # image has to start at chain column 4; the line buffer leaves those
+        # entries blank. `chain_lead` is that number; the tail is implied.
+        assert chain_lead >= 0 and chain_lead + visible_columns <= columns, (
+            f"chain_lead {chain_lead} + visible {visible_columns} exceeds the "
+            f"{columns}-column chain")
+        assert chain_lead == 0 or visible_columns < columns, (
+            f"chain_lead {chain_lead} with no unused channels")
+        assert module_w * module_h == visible_columns * scan * groups, (
+            f"module {module_w}x{module_h} is not {visible_columns}x"
+            f"{scan * groups} pixels rearranged "
+            f"({module_w * module_h} vs {visible_columns * scan * groups})")
+        assert module_w % visible_columns == 0 and module_h % scan == 0, (
             f"module {module_w}x{module_h} is not a whole number of "
-            f"{columns}x{scan} group strips")
-        if group_origins is None:
+            f"{visible_columns}x{scan} group strips")
+        # No explicit group_origins means the connector's native layout:
+        # RGB groups stacked vertically, group g at row g*scan. This is the
+        # default for HUB75. It is also what makes a 43-row group possible:
+        # the group_origin CSRs count in 16-pixel units and cannot encode 43,
+        # so a stacked module must not depend on them. With explicit origins
+        # (the four-group 2x2 P1.25 modules) the CSRs remain the source.
+        use_group_origins = group_origins is not None
+        if use_group_origins:
+            assert len(group_origins) == groups, (
+                f"{len(group_origins)} group origins for {groups} groups")
+            for g, (gx, gy) in enumerate(group_origins):
+                assert gx % 16 == 0 and gy % 16 == 0, (
+                    f"group {g} origin ({gx},{gy}) must be a multiple of 16")
+                assert gx + visible_columns <= module_w and gy + scan <= module_h, (
+                    f"group {g} origin ({gx},{gy}) puts its "
+                    f"{visible_columns}x{scan} strip outside the "
+                    f"{module_w}x{module_h} module")
+            csr_origins = group_origins
+        else:
+            assert module_w == visible_columns and module_h == rows, (
+                f"stacked groups need a {visible_columns}x{rows} module, got "
+                f"{module_w}x{module_h}; state group_origins for a rearranged "
+                f"module")
+            # The CSRs still exist (the firmware reads them at boot), but in
+            # stacked mode the pixel source uses its own g*scan offsets and
+            # never reads these registers. Reset them to zero rather than to
+            # a truncated 43//16.
+            csr_origins = [(0, 0) for _ in range(groups)]
             group_origins = [(0, g * scan) for g in range(groups)]
-        assert len(group_origins) == groups, (
-            f"{len(group_origins)} group origins for {groups} groups")
-        for g, (gx, gy) in enumerate(group_origins):
-            assert gx % 16 == 0 and gy % 16 == 0, (
-                f"group {g} origin ({gx},{gy}) must be a multiple of 16")
-            assert gx + columns <= module_w and gy + scan <= module_h, (
-                f"group {g} origin ({gx},{gy}) puts its {columns}x{scan} "
-                f"strip outside the {module_w}x{module_h} module")
         self.module_w, self.module_h = module_w, module_h
+        self.visible_columns = visible_columns
+        self.use_group_origins = use_group_origins
         print(f"  module: {module_w}x{module_h}, {groups} groups of "
-              f"{columns}x{scan} at {group_origins}")
+              f"{visible_columns}x{scan} at {group_origins}"
+              f"{'' if use_group_origins else ' (stacked, origins ignored)'}")
 
         # Pixel width: "auto" picks the WIDEST that fits, because colour is
         # free until the framebuffer runs out. A nine-module wall has room to
@@ -161,14 +212,14 @@ class Icn1065Display(Module, AutoCSR):
         # highest red codes are 8% of full brightness apart against 1% at 8
         # bits -- so it is a last resort, not a tuning knob.
         if pix_bits == "auto":
-            pix_bits = best_pix_bits(columns, scan, n_outputs, groups)
+            pix_bits = best_pix_bits(visible_columns, scan, n_outputs, groups)
         assert pix_bits in (32, 16), "framebuffer pixel is 32 or 16 bits"
-        wall_px = columns * scan * groups * n_outputs
+        wall_px = visible_columns * scan * groups * n_outputs
         cap = framebuffer_pixels(pix_bits // 8)
         # Refuse rather than truncate. A wall that does not fit shows the
         # missing part as black and nothing says why.
         assert wall_px <= cap, (
-            f"{n_outputs} output(s) of {columns}x{scan * groups} is "
+            f"{n_outputs} output(s) of {visible_columns}x{scan * groups} is "
             f"{wall_px:,} px and the framebuffer holds {cap:,} even at "
             f"{pix_bits}-bit pixels. Use fewer outputs per card, or split the "
             f"wall across more cards.")
@@ -333,7 +384,7 @@ class Icn1065Display(Module, AutoCSR):
         # `group_origins:` line when a module is wired differently. Shared by
         # every output, because they drive the same kind of module.
         group_cfg = []
-        for g, (gx, gy) in enumerate(group_origins):
+        for g, (gx, gy) in enumerate(csr_origins):
             csr = CSRStorage(name=f"group{g}_origin", fields=[
                 CSRField("x", size=8, offset=0, reset=gx // 16,
                          description="group strip x origin in the module, multiples of 16"),
@@ -681,9 +732,15 @@ class Icn1065Display(Module, AutoCSR):
         width_words = self.ctrl.fields.width
 
         # Each group's strip origin, in PIXELS relative to the output's
-        # placement -- the same expression shape as `origin` below.
-        group_offsets = [c.fields.y * (16 * width_words) + c.fields.x * 16
-                         for c in group_cfg]
+        # placement -- the same expression shape as `origin` below. The CSRs
+        # count in 16-pixel units and cannot express a 43-row stack, so a
+        # stacked module uses constant g*scan*width offsets instead. The
+        # pipelined pixel source (which the three-slot line buffer needs)
+        # requires the list to exist even when the offsets are constants.
+        group_offsets = ([c.fields.y * (16 * width_words) + c.fields.x * 16
+                          for c in group_cfg] if use_group_origins else
+                         [g * rows_per_frame * width_words
+                          for g in range(groups)])
 
         # ONE prefix for the whole board -- see Icn1065Output. It is clock-
         # enabled on the same tick as the outputs, so the command train it
@@ -818,7 +875,7 @@ class Icn1065Display(Module, AutoCSR):
                       + panel_cfg[i].fields.y * (16 * width_words)
                       + panel_cfg[i].fields.x * 16)
             _bp, _bseq = _block_pairs(group_origins)
-            src = Icn1065PixelSource(columns, rows_per_frame, width_words,
+            src = Icn1065PixelSource(visible_columns, rows_per_frame, width_words,
                                      fb_base=origin,
                                      gamma=gamma, shared_gamma=shared,
                                      groups=groups, pix_bits=pix_bits,
@@ -864,13 +921,20 @@ class Icn1065Display(Module, AutoCSR):
             # scan is a power of two -- asserted, since a 48-row scan would not.
             # It wraps at the BUILD's scan: at a smaller runtime one the
             # firmware keeps row_rot at 0 (5.8.1).
-            assert scan & (scan - 1) == 0, "row_rot needs a power-of-two scan"
+            # Fetch rotation wraps on the scan count, so it needs a power of
+            # two -- but only when rotation is actually used. The 43-row
+            # panel runs with row_rot 0. The firmware's /api/rowrot refuses a
+            # nonzero rotation on a geometry that cannot wrap it, and the
+            # fixed-geometry build below is 43 rows.
+            assert (scan & (scan - 1)) == 0 or getattr(chip_desc, "row_rot", 0) == 0, (
+                "row_rot needs a power-of-two scan")
             rot_row = Signal(max=max(2, scan))
             lb = Icn1065LineBuffer(
                 columns, rows_per_frame, groups=groups,
                 grey_bits=getattr(chip_desc, "grey_bits", GREY_BITS),
                 pipeline=_pipe, block=_blk,
-                bufs=3 if _tri else 2, geom=geom)
+                bufs=3 if _tri else 2, geom=geom,
+                src_columns=visible_columns, src_col_lead=chain_lead)
             self.submodules += lb
             self.comb += [
                 lb.col.eq(out.pix_col),
