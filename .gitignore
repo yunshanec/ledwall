@@ -5,6 +5,7 @@
 /_bench/music/
 /_bench/out/
 /_bench/tftptest/
+/_bench/videos/
 /_bench/wsl/dl/
 /_bench/wsl/*.tar.gz
 /_bench/wsl/*.tgz
@@ -17,6 +18,11 @@
 # Local media and vendor documents
 /*.mp3
 /*.pdf
+/*.jpg
+/*.jpeg
+
+# Local IDE/editor state
+/.idea/
 
 # Python scratch
 __pycache__/
