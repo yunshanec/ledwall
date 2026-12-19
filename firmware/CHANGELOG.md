@@ -5,6 +5,58 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.9.0] - 2026-12-19 — firmware 5.9.0 / gateware 3.7.0: initial DP3265S + ICND2018AP support
+
+**Bring-up, not a finished module.** The 128x64 P2.5 panel with Depuw DP3265S
+column drivers and Chipone ICND2018AP row switches now lights on the 5A-75E
+through the S-PWM output stage, but the column mapping is not finished: the
+first ~32 columns of the panel are still dark for full-width content. The
+panel is being tested from SRAM, not flashed.
+
+### Added
+- **`dp3265s` S-PWM chip table** (`gateware/spwm_chips.py`): 16 channels,
+  1–64 scan, 14-bit, 13 registers, W12/W4 ROW pulses, one register per frame.
+  The register values start from the DP3153S Rev1.0 defaults (the DP3265S
+  sheet publishes the grammar but not a register table); they still need
+  module-specific fitting.
+- **`128x64-dp3265s` 5A-75E preset**: two RGB groups, 32 scan, clk_div 4,
+  one output. The HUB75 bit-plane path could not drive this panel.
+- **Per-chip serial row-chain mapping/timing**: `row_a_src`/`row_b_src`/
+  `row_c_src`, `row_inv`, `row_lck_w`, `row_bk_w`, `row_lck_dly` now live on
+  `SpwmChip`, are the gateware's `row_ser` reset values, and are written by
+  `spwm::configure`. The ICND2018AP 74HC595 row chain uses A=~BK (DCLK),
+  B=LCK (RCLK), C=DIN; every previous chip keeps the RT5958 reset mapping.
+- **`groups4` capability cfg** from `build.rs`: the 5A-75E S-PWM bitstream has
+  only GROUP0/1 origins, and naming GROUP2/3 made the first 5a-75e-spwm
+  firmware build fail. Two-group builds now compile; four-group E320 builds
+  keep the extra accessors.
+
+### Findings on glass
+- The image appears through the DP3265S command grammar and the ICND2018AP
+  row chain; `spwm_configured` reads `dp3265s`, and the serial mapping reads
+  back as A=2/B=1/C=0, inv=1, lck_dly=2.
+- **This panel needs `rgb_order: BGR`.** With RGB the eight test bars came out
+  B/G/R/C/Y/M/W/light-blue; BGR made them R/G/B/Y/C/M/W/orange. The S-PWM
+  stage's `rgb_order` CSR works for 2-group builds; the old comment saying it
+  did not was stale.
+- **State `group_origins: 0,0 0,32` explicitly.** With the explicit origins
+  the two RGB groups showed distinct red/blue halves. The default preset
+  origins did not behave that way in the initial test and are still under
+  investigation.
+- `sweep_adv=3` did not remove the first-columns dark band and produced an
+  extra red line in the line test; `sweep_adv` is not the missing mapping.
+  The current table keeps `sweep_adv=1`.
+- A white field shows the same ~32-column dark band on the left (in the
+  landscape orientation) and the panel has brightness bands around the row
+  edges; neither is a framebuffer problem (`/api/fbdump` is full width).
+
+### Pending
+- Resolve why full-width content loses ~32 columns on the glass.
+- Resolve the row brightness/overlap bands and confirm the two group origins
+  without a pre-set layout.
+- Fit the DP3265S per-module register values and row/driver timing, then
+  flash the pair and remove the SRAM-only caveat.
+
 ## [5.8.5] - 2026-11-19 — firmware 5.8.5: a card that boots into a running stream presents its frames
 
 Firmware only; the bitstream stays 3.6.3.

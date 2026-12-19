@@ -113,6 +113,14 @@ PANELS = {
     "256x128-icnd1065-linear": {"columns": 256, "rows": 128, "scan": 64,
                                 "driver": "icn1065", "clk_div": 4,
                                 "gamma": False},
+    # P2.5 128x64, 1/32 scan, HUB75 two-group high-refresh panel: Depuw
+    # DP3265S column drivers + Chipone ICND2018AP 74HC595 row switches.
+    # 2 groups x 32 scan = 64 rows; clk_div 4 is the first-light clock on the
+    # 40 MHz card (10 MHz DCLK). Initial support -- docs/PANELS.md has the
+    # DP3265S row-chain mapping and the remaining glass checks.
+    "128x64-dp3265s": {"columns": 128, "rows": 64, "scan": 32,
+                       "driver": "icn1065", "clk_div": 4,
+                       "groups": 2, "chip": "dp3265s"},
     # HUB320, four RGB groups per connector -- the E320's native wiring.
     # WRONG for a single P1.25 256x128 module -- kept only because a card may
     # genuinely have two stacked modules on one port. 256 columns clocks twice

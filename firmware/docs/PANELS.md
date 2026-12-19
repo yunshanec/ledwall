@@ -719,3 +719,61 @@ blanking (`row_ser.bk_w`). Not yet chased.
   the preset still carries the chip table and group positions the card wakes
   up with. One image that takes both from the boot config is not built.
 * Read and apply the per-module calibration from the on-module flash.
+
+---
+
+## P2.5 128x64 DP3265S + ICND2018AP — bring-up log
+
+First connected 2026-12-19 on a 5A-75E, J1, with gateware 3.7.0 / firmware
+5.9.0 and preset `128x64-dp3265s` (one output, two RGB groups, 1/32 scan,
+`clk_div 4`). **The panel lights, but the mapping is not finished.**
+
+| | |
+|---|---|
+| Column driver | Depuw **DP3265S**, 16 channel, 1–64 scan, 14-bit; table `dp3265s` |
+| Row driver | Chipone **ICND2018AP**, 8-channel PMOS + 74HC595, four cascaded for 32 rows |
+| Panel | P2.5, 128 x 64, HUB75, 1/32 scan, two RGB groups |
+| Firmware / gateware | 5.9.0 / 3.7.0 (`128x64-dp3265s` is a new preset; no earlier image drives it) |
+| Data | SRAM test only; the 5A-75E's flash still holds the previous 2x1 plain-HUB75 image |
+
+What is known to work:
+
+* The DP3265S register grammar, W12/W4 row pulses and the 16-bit data path.
+  The card reports `spwm_configured: "dp3265s"`, `row_ser = 1066125`.
+* The ICND2018AP row chain. HUB75 A/B/C are driven as **A=~BK (DCLK),
+  B=LCK (RCLK), C=DIN**; the mapping and timing are now per-chip fields
+  (`row_a_src`, ... in `spwm_chips.py`) rather than only live `/api/rowser`
+  state. `row_din` is 0 for this panel.
+* Colour: the eight-bar test with RGB came out B/G/R/C/Y/M/W/light-blue; with
+  **`rgb_order: BGR`** it is R/G/B/Y/C/M/W/orange. The S-PWM stage's
+  `rgb_order` CSR is present and the layout honours it.
+* Group origins: the module's two groups are the top/bottom 32-row strips,
+  `group_origins: 0,0 0,32`. The explicit config line is required for the test
+  image; the preset-origin path is still being checked.
+* A BGR, explicit-origin layout is
+  `custom/example/configs/p2.5-128x64-dp3265s.yml`; the new bitstream is
+  `bitstreams/128x64-dp3265s.bit`.
+
+Open on this module:
+
+* **The first ~32 columns of full-width content are dark.** The framebuffer is
+  full width (`/api/fbdump`), the red line at image column 0 appears at the
+  left edge of the lit area, and the magenta line at column 127 is off the
+  panel. That is a 32-column data offset, not a dead framebuffer. `sweep_adv`
+  values 3 and 4 did not remove it (3 also produced an extra red line); the
+  table stays at `sweep_adv=1`. A white field shows the same band.
+* There is a row-brightness/overlap band: the user sees the first/last ~11
+  rows of each 32-row group dimmer than the middle, and a white field does not
+  look completely even. This is not yet separated between the ICND2018AP row
+  timing and the panel's own scan-pulse/gain behaviour.
+* The two v5.9.0 banners seen on the first grid were before the explicit group
+  origins; confirm a single banner on the next grid capture.
+* Per-module DP3265S register values are the DP3153S/DP3264S-family starting
+  points, not a fitted table; brightness/ghost/current values are not tuned.
+* The image is running from FPGA SRAM via the TFTP `boot.bin`; the new pair has
+  not been written to flash. A power cycle reverts to the old 2x1 HUB75 image.
+
+The next step is to measure whether the 32-column offset is in the DP3265S
+chain order or in the row-chain/serialiser alignment, then fit the registers
+on glass. Do not mark this module proven until the offset, the row brightness
+and a single-banner grid are all confirmed.

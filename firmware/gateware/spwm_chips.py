@@ -73,6 +73,8 @@ class SpwmChip:
                  chan_xor=0, sweep_adv=0, pwm_range_from_regs=False,
                  row_slot=None, row_din=0, display_passes=None, row_rot=0,
                  vsync_align=0,
+                 row_a_src=1, row_b_src=2, row_c_src=0, row_inv=0,
+                 row_lck_w=2, row_bk_w=4, row_lck_dly=1,
                  source="", note=""):
         self.name = name
         self.regs = [tuple(x) if isinstance(x, (tuple, list)) else (x, x, x)
@@ -94,6 +96,19 @@ class SpwmChip:
         # which preserves the ICND1065 behaviour this stage shipped with).
         # Scan row at which the serial row chain's DIN is injected (row_ser).
         self.row_din = row_din
+        # Serial row-chain pin mapping and pulse timing. The defaults are the
+        # RT5958 reset mapping this stage shipped with: A=LCK, B=BK, C=DIN.
+        # The ICND2018AP is also a 74HC595+PMOS row chain, but its HUB75 pins
+        # put DCLK/RCLK on A/B, so a table can override the mapping. These are
+        # also runtime row_ser CSR fields; the chip table only supplies the
+        # power-on/configure values.
+        self.row_a_src = row_a_src
+        self.row_b_src = row_b_src
+        self.row_c_src = row_c_src
+        self.row_inv = row_inv
+        self.row_lck_w = row_lck_w
+        self.row_bk_w = row_bk_w
+        self.row_lck_dly = row_lck_dly
         # Fetch rotation per group (latch_cfg.row_rot).
         self.row_rot = row_rot
         # Start data frames only at a scan-pass boundary (latch_cfg.vsync_align).
@@ -343,6 +358,67 @@ DP3364S = SpwmChip(
     capture_scan=64,
     source="FalconChristmas/fpp BBShiftPanel.cpp, from hzeller issue #1821",
     note="datasheet documents the access protocol but not the register map.",
+)
+
+
+# --- DP3265S ---------------------------------------------------------------
+#
+# Depuw, 16 channels, 1-64 scan, 14-bit. The DP3265S datasheet (Rev2.3) gives
+# the same command grammar as the DP3264S (DATA_LATCH 1, VSYNC 3, WR_CFG 5,
+# PRE_ACT 14, one register per frame, W12/W4 ROW pulses) but does not publish
+# a register-value table. The values below therefore start from the DP3153S
+# Rev1.0 datasheet defaults (the same manufacturer's 1-32 scan part) and the
+# DP3264S family's protocol settings; module-specific values still have to be
+# fitted against the panel, which is what `chip_reg:` and the live chipreg
+# endpoints are for. 0x08 is 100% current (0x7F), not the DP3264S module's
+# 150% (0xBF): this is a first-light default, not a tuned white point.
+#
+# The panel this table is for is a 128x64 1/32 HUB75 module with two RGB
+# groups, paired with a Chipone ICND2018AP row switch. The ICND2018AP is an
+# 8-channel PMOS power switch with an integrated 74HC595 (SDI/DCLK/RCLK): four
+# cascaded parts make the 32 rows. HUB75 pins A/B/C carry DCLK/RCLK/SDIN (the
+# mapping reported for ICND2018 panels by the ESP32-HUB75 issue #805). The
+# existing row_ser generator is DIN/LCK/BK, so drive A with the inverted BK,
+# B with the delayed LCK, and C with DIN: DCLK then rises after DIN is stable
+# and RCLK latches after DCLK. `BK` is therefore the shift clock's low window
+# here, not a blanking pulse. The old RT5958 mapping stays the default for
+# every other table. This needs validation on glass; the mapping is live
+# through /api/rowser if the panel is wired differently.
+DP3265S = SpwmChip(
+    name="dp3265s",
+    regs=[
+        (0x021f, 0x021f, 0x021f),   # LINE_SET 31 -> 32 scan lines
+        (0x033f, 0x033f, 0x033f),   # GROUP_SET 63 -> 64 display passes
+        (0x0420, 0x0420, 0x0420),   # PWM_WIDTH 32 -> 132 GCLK per row
+        (0x0534, 0x0534, 0x0534),   # elimination timing defaults
+        (0x0642, 0x0642, 0x0642),   # PLL_DIV (GCLK x3)
+        (0x0700, 0x0700, 0x0700),   # gamma fine/coarse off
+        (0x087f, 0x087f, 0x087f),   # IGAIN 100%
+        (0x0960, 0x0960, 0x0960),   # DECOUP_1
+        (0x0abe, 0x0abe, 0x0abe),
+        (0x0b28, 0x0b30, 0x0b31),   # corner / elimination per colour
+        (0x0c90, 0x0c90, 0x0c90),   # SYNC_MODE 2, low-power mode 1
+        (0x0d08, 0x0d12, 0x0d18),   # coupled optimisation levels
+        (0x1100, 0x1100, 0x1100),
+    ],
+    wrappers=(),
+    slots=1, rot_slot=0, mid_latch=False,
+    scan_reg=0x02, scan_mask=0x3F,
+    bright_reg=0x08, bright_max=0x7F,
+    capture_scan=32,
+    row_pulse=4, row_pulse_first=12,
+    data_latch=1,
+    row_serial=1,
+    row_a_src=2, row_b_src=1, row_c_src=0, row_inv=1,
+    row_lck_dly=2, row_lck_w=1, row_bk_w=1,
+    row_slot=64,
+    sweep_adv=1,
+    pwm_range_from_regs=True,
+    source="DP3265S Rev2.3 datasheet (grammar/W12/W4/1-64 scan/14-bit), "
+           "DP3153S Rev1.0 default register values for the fields the "
+           "DP3265S sheet does not list",
+    note="initial 128x64 1/32 DP3265S + ICND2018AP support; not yet lit on "
+         "glass. Row chain: A=~BK (DCLK), B=LCK (RCLK), C=DIN.",
 )
 
 
@@ -637,7 +713,7 @@ DP3264S = SpwmChip(
 )
 
 
-CHIPS = {c.name: c for c in (ICND1065, DP3364S, DP3264S)}
+CHIPS = {c.name: c for c in (ICND1065, DP3364S, DP3264S, DP3265S)}
 DEFAULT_CHIP = ICND1065
 
 # The widest table any chip needs, which sizes the gateware's register memory.

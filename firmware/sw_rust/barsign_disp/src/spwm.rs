@@ -181,12 +181,21 @@ pub fn configure(hub75: &pac::Hub75, name: Option<&str>, scan: u16,
     // Whether A/B/C are an address at all. On the RT5958D/5958 family they are
     // not: the row driver is a cascaded shift register ("wipe off 138
     // decoder"), so they carry DIN, LCK and BK and a row is selected by
-    // walking a single 1 along the chain. `modify` rather than `write`,
-    // because the pin mapping and polarity fields keep their gateware reset
-    // values here and are searched at runtime over /api/rowser.
+    // walking a single 1 along the chain. The chip table now supplies the pin
+    // mapping and timing too: the default keeps the RT5958 A=LCK/B=BK/C=DIN
+    // reset mapping, while the ICND2018AP's 74HC595 row chain turns A into
+    // DCLK (inverted BK) and B into RCLK (delayed LCK). All of it stays live
+    // for /api/rowser.
     unsafe {
         hub75.row_ser().modify(|_, w| {
             w.enable().bit(chip.row_serial != 0);
+            w.a_src().bits(chip.row_a_src);
+            w.b_src().bits(chip.row_b_src);
+            w.c_src().bits(chip.row_c_src);
+            w.inv().bits(chip.row_inv);
+            w.lck_w().bits(chip.row_lck_w);
+            w.bk_w().bits(chip.row_bk_w);
+            w.lck_dly().bits(chip.row_lck_dly);
             // Where the chain's DIN goes in, against the chip's line count.
             w.din_row().bits(chip.row_din)
         })

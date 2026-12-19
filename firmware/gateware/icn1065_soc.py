@@ -438,23 +438,33 @@ class Icn1065Display(Module, AutoCSR):
         # polarities are RUNTIME state: six permutations times eight polarity
         # combinations is a search, and it should cost an HTTP request rather
         # than a seven-minute place-and-route. The same lesson as chip_cfg.
+        # The reset values follow the chip table's row chip, so a bitstream for
+        # the ICND2018AP (A=DCLK, B=RCLK, C=DIN) boots with that mapping rather
+        # than the RT5958 one; a layout's `drive:` rewrites them at boot too.
         self.row_ser = CSRStorage(fields=[
             CSRField("enable", size=1, offset=0,
                      reset=int(getattr(chip_desc, "row_serial", 0)),
                      description="Drive A/B/C as a serial row chain, not an address"),
-            CSRField("a_src", size=2, offset=1, reset=1,
+            CSRField("a_src", size=2, offset=1,
+                     reset=int(getattr(chip_desc, "row_a_src", 1)),
                      description="Pin 17: 0=DIN 1=LCK 2=BK 3=low"),
-            CSRField("b_src", size=2, offset=3, reset=2,
+            CSRField("b_src", size=2, offset=3,
+                     reset=int(getattr(chip_desc, "row_b_src", 2)),
                      description="Pin 18: 0=DIN 1=LCK 2=BK 3=low"),
-            CSRField("c_src", size=2, offset=5, reset=0,
+            CSRField("c_src", size=2, offset=5,
+                     reset=int(getattr(chip_desc, "row_c_src", 0)),
                      description="Pin 19: 0=DIN 1=LCK 2=BK 3=low"),
-            CSRField("inv", size=3, offset=7, reset=0,
+            CSRField("inv", size=3, offset=7,
+                     reset=int(getattr(chip_desc, "row_inv", 0)),
                      description="Invert pins 17/18/19 after selection"),
-            CSRField("lck_w", size=4, offset=10, reset=2,
+            CSRField("lck_w", size=4, offset=10,
+                     reset=int(getattr(chip_desc, "row_lck_w", 2)),
                      description="LCK high width, in panel bit periods"),
-            CSRField("bk_w", size=5, offset=14, reset=4,
+            CSRField("bk_w", size=5, offset=14,
+                     reset=int(getattr(chip_desc, "row_bk_w", 4)),
                      description="BK assert width across the row change"),
-            CSRField("lck_dly", size=3, offset=19, reset=1,
+            CSRField("lck_dly", size=3, offset=19,
+                     reset=int(getattr(chip_desc, "row_lck_dly", 1)),
                      description="Bit periods DIN is held before LCK rises"),
             # The scan row at which DIN starts the chain. The Myled P1.25's
             # ICND1028 chain lit physical row s+32 for the column chips' scan

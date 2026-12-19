@@ -26,6 +26,30 @@ fn main() {
     bake_sys_clk(dest_path);
     bake_chain_counters(dest_path);
     bake_rt_geom(dest_path);
+    bake_rgb_groups();
+}
+
+/// How many RGB groups the bitstream's S-PWM register map carries.
+///
+/// The PAC and the SVD it was generated from are the same register map the
+/// gateware emits. A 5A-75E HUB75 build has two RGB groups (GROUP0/1 origins);
+/// an E320 HUB320 build has four (GROUP0..3). The firmware's group-origin
+/// accessors must only name registers that exist, or a 2-group S-PWM build
+/// fails to compile -- which is exactly what the first 5a-75e-spwm build did.
+/// Detect the count from the checked-in SVD instead of trusting a comment or a
+/// second constant, and gate the 4-group branches in hub75.rs with `groups4`.
+fn bake_rgb_groups() {
+    println!("cargo:rustc-check-cfg=cfg(groups4)");
+    let manifest = env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
+    let svd = Path::new(&manifest).join("../litex-pac/colorlight.svd");
+    println!("cargo:rerun-if-changed={}", svd.display());
+    let text = std::fs::read_to_string(&svd)
+        .unwrap_or_else(|e| panic!("cannot read {}: {}", svd.display(), e));
+    let groups = if text.contains("GROUP3_ORIGIN") { 4 } else { 2 };
+    if groups == 4 {
+        println!("cargo:rustc-cfg=groups4");
+    }
+    println!("cargo:warning=RGB groups in the bitstream register map: {groups}");
 }
 
 /// Whether the gateware has the runtime-geometry register, and its maxima.

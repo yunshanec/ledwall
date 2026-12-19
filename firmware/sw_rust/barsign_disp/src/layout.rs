@@ -15,10 +15,11 @@ pub const MAX_CHAIN: usize = 2;
 pub const MAX_GROUPS: usize = 4;
 const POS_UNIT: u16 = 16; // gateware multiplier
 
-/// Set when a layout asked for a channel order this gateware cannot apply: the
-/// S-PWM output stage (`icn1065_soc.py`) has no `rgb_order` CSR, while the plain
-/// HUB75 stage does. Surfaced by `/api/status` so an unsupported setting is
-/// visible rather than quietly dropped.
+/// Set when a layout asked for a channel order this bitstream cannot apply
+/// (an image built without the `rgb_order` CSR). Surfaced by `/api/status` so an
+/// unsupported setting is visible rather than quietly dropped. Both the plain
+/// HUB75 and the S-PWM output stages carry the register in current builds; the
+/// read-back in `set_rgb_order` is what keeps this honest.
 pub static mut RGB_ORDER_UNSUPPORTED: bool = false;
 
 /// Gateware output count, read from `hw_config`, when it disagrees with the

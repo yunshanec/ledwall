@@ -1013,7 +1013,9 @@ impl Hub75 {
                 match g {
                     0 => { self.hub75.group0_origin().write(|w| { w.x().bits(xs); w.y().bits(ys) }); true }
                     1 => { self.hub75.group1_origin().write(|w| { w.x().bits(xs); w.y().bits(ys) }); true }
+                    #[cfg(groups4)]
                     2 => { self.hub75.group2_origin().write(|w| { w.x().bits(xs); w.y().bits(ys) }); true }
+                    #[cfg(groups4)]
                     3 => { self.hub75.group3_origin().write(|w| { w.x().bits(xs); w.y().bits(ys) }); true }
                     _ => false,
                 }
@@ -1292,13 +1294,17 @@ impl Hub75 {
     /// now. Returns how many groups were read.
     #[cfg(feature = "spwm")]
     pub fn group_origins_now(&self, out: &mut [(u16, u16)]) -> usize {
-        let n = core::cmp::min(out.len(), 4);
+        let n = core::cmp::min(out.len(), if cfg!(groups4) { 4 } else { 2 });
         for g in 0..n {
             let (x, y) = match g {
                 0 => { let r = self.hub75.group0_origin().read(); (r.x().bits(), r.y().bits()) }
                 1 => { let r = self.hub75.group1_origin().read(); (r.x().bits(), r.y().bits()) }
+                #[cfg(groups4)]
                 2 => { let r = self.hub75.group2_origin().read(); (r.x().bits(), r.y().bits()) }
+                #[cfg(groups4)]
                 _ => { let r = self.hub75.group3_origin().read(); (r.x().bits(), r.y().bits()) }
+                #[cfg(not(groups4))]
+                _ => (0, 0),
             };
             out[g] = (x as u16 * 16, y as u16 * 16);
         }

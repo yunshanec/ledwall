@@ -6,7 +6,8 @@
 // over the chip_table CSR at boot.
 //
 // The DP3264S and ICND1065 tables have each lit a panel (docs/PANELS.md);
-// the DP3364S table has not been on glass.
+// the DP3364S table has not been on glass, and DP3265S is initial
+// 128x64 1/32 support that still needs its own first-light run.
 
 /// One register row: the same address on three separate driver chips,
 /// which do not have to carry the same value.
@@ -35,6 +36,17 @@ pub struct Chip {
     pub row_addr_shift: u8,
     pub row_serial: u8,
     pub row_din: u8,
+    /// Serial row-chain pin mapping and pulse timing (row_ser CSR):
+    /// A/B/C select DIN/LCK/BK, inv is the three-bit polarity mask, and
+    /// lck_w/bk_w/lck_dly are in panel bit periods. Defaults preserve
+    /// the RT5958 mapping; ICND2018AP uses A=~BK, B=LCK, C=DIN.
+    pub row_a_src: u8,
+    pub row_b_src: u8,
+    pub row_c_src: u8,
+    pub row_inv: u8,
+    pub row_lck_w: u8,
+    pub row_bk_w: u8,
+    pub row_lck_dly: u8,
     pub row_rot: u8,
     pub vsync_align: u8,
     pub chan_rev: u8,
@@ -84,6 +96,25 @@ static DP3264S_REGS: [Row; 13] = [
     Row { r: 0x1100, g: 0x1100, b: 0x1100 },
 ];
 static DP3264S_WRAPPERS: [Row; 0] = [];
+
+// dp3265s: DP3265S Rev2.3 datasheet (grammar/W12/W4/1-64 scan/14-bit), DP3153S Rev1.0 default register values for the fields the DP3265S sheet does not list
+// initial 128x64 1/32 DP3265S + ICND2018AP support; not yet lit on glass. Row chain: A=~BK (DCLK), B=LCK (RCLK), C=DIN.
+static DP3265S_REGS: [Row; 13] = [
+    Row { r: 0x021f, g: 0x021f, b: 0x021f },
+    Row { r: 0x033f, g: 0x033f, b: 0x033f },
+    Row { r: 0x0420, g: 0x0420, b: 0x0420 },
+    Row { r: 0x0534, g: 0x0534, b: 0x0534 },
+    Row { r: 0x0642, g: 0x0642, b: 0x0642 },
+    Row { r: 0x0700, g: 0x0700, b: 0x0700 },
+    Row { r: 0x087f, g: 0x087f, b: 0x087f },
+    Row { r: 0x0960, g: 0x0960, b: 0x0960 },
+    Row { r: 0x0abe, g: 0x0abe, b: 0x0abe },
+    Row { r: 0x0b28, g: 0x0b30, b: 0x0b31 },
+    Row { r: 0x0c90, g: 0x0c90, b: 0x0c90 },
+    Row { r: 0x0d08, g: 0x0d12, b: 0x0d18 },
+    Row { r: 0x1100, g: 0x1100, b: 0x1100 },
+];
+static DP3265S_WRAPPERS: [Row; 0] = [];
 
 // dp3364s: FalconChristmas/fpp BBShiftPanel.cpp, from hzeller issue #1821
 // datasheet documents the access protocol but not the register map.
@@ -156,7 +187,7 @@ static ICND1065_WRAPPERS: [Row; 4] = [
 ];
 
 /// Every chip this firmware can configure, by name.
-pub static CHIPS: [Chip; 3] = [
+pub static CHIPS: [Chip; 4] = [
     Chip {
         name: "dp3264s",
         regs: &DP3264S_REGS,
@@ -171,6 +202,13 @@ pub static CHIPS: [Chip; 3] = [
         row_addr_shift: 3,
         row_serial: 1,
         row_din: 0,
+        row_a_src: 1,
+        row_b_src: 2,
+        row_c_src: 0,
+        row_inv: 0,
+        row_lck_w: 2,
+        row_bk_w: 4,
+        row_lck_dly: 1,
         row_rot: 0,
         vsync_align: 0,
         chan_rev: 0,
@@ -182,6 +220,39 @@ pub static CHIPS: [Chip; 3] = [
         bright_reg: 0x08,
         bright_max: 0xbf,
         capture_scan: 64,
+    },
+    Chip {
+        name: "dp3265s",
+        regs: &DP3265S_REGS,
+        wrappers: &DP3265S_WRAPPERS,
+        slots: 1,
+        rot_slot: 0,
+        mid_latch: false,
+        row_pulse: 4,
+        row_pulse_first: 12,
+        data_latch: 1,
+        row_address: 0,
+        row_addr_shift: 0,
+        row_serial: 1,
+        row_din: 0,
+        row_a_src: 2,
+        row_b_src: 1,
+        row_c_src: 0,
+        row_inv: 1,
+        row_lck_w: 1,
+        row_bk_w: 1,
+        row_lck_dly: 2,
+        row_rot: 0,
+        vsync_align: 0,
+        chan_rev: 0,
+        chan_xor: 0,
+        sweep_adv: 1,
+        passes_m1: 63,
+        scan_reg: 0x02,
+        scan_mask: 0x3f,
+        bright_reg: 0x08,
+        bright_max: 0x7f,
+        capture_scan: 32,
     },
     Chip {
         name: "dp3364s",
@@ -197,6 +268,13 @@ pub static CHIPS: [Chip; 3] = [
         row_addr_shift: 0,
         row_serial: 0,
         row_din: 0,
+        row_a_src: 1,
+        row_b_src: 2,
+        row_c_src: 0,
+        row_inv: 0,
+        row_lck_w: 2,
+        row_bk_w: 4,
+        row_lck_dly: 1,
         row_rot: 0,
         vsync_align: 0,
         chan_rev: 0,
@@ -223,6 +301,13 @@ pub static CHIPS: [Chip; 3] = [
         row_addr_shift: 0,
         row_serial: 1,
         row_din: 1,
+        row_a_src: 1,
+        row_b_src: 2,
+        row_c_src: 0,
+        row_inv: 0,
+        row_lck_w: 2,
+        row_bk_w: 4,
+        row_lck_dly: 1,
         row_rot: 0,
         vsync_align: 1,
         chan_rev: 0,
