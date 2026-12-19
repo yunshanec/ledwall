@@ -91,26 +91,122 @@ FONT3x5 = {
     "-": ["000", "000", "111", "000", "000"],
 }
 
+# `mode` decides how a palette is sampled:
+#   horizontal        sampled left -> right by frequency / bar index
+#   horizontal-scroll same, but the ramp moves across the panel over time
+#   vertical          sampled bottom -> top inside each bar
+#   bands             hard 7-colour bands instead of a smooth ramp
+#   solid             one fixed colour
+# The first seven are the studio's original palettes and are kept for
+# existing saved settings. The 16 after them follow the AS1000 colour styles.
 PALETTE_DEFS = [
-    {"id": "rainbow", "name": "彩虹", "stops": [[255, 0, 190], [255, 55, 0], [255, 205, 0], [40, 255, 90], [0, 220, 255]]},
-    {"id": "neon", "name": "霓虹", "stops": [[255, 0, 210], [150, 0, 255], [40, 90, 255], [0, 235, 255]]},
-    {"id": "sunset", "name": "日落", "stops": [[110, 0, 160], [255, 0, 120], [255, 110, 0], [255, 220, 80]]},
-    {"id": "ocean", "name": "海洋", "stops": [[0, 30, 90], [0, 110, 220], [0, 220, 255], [200, 255, 255]]},
-    {"id": "emerald", "name": "翡翠", "stops": [[0, 70, 30], [0, 180, 70], [90, 255, 120], [210, 255, 220]]},
-    {"id": "candy", "name": "糖果", "stops": [[255, 100, 170], [255, 170, 100], [255, 240, 120], [120, 220, 255]]},
-    {"id": "mono", "name": "银白", "stops": [[255, 255, 255], [150, 150, 150]]},
+    {"id": "rainbow", "name": "彩虹", "mode": "horizontal", "stops": [[255, 0, 190], [255, 55, 0], [255, 205, 0], [40, 255, 90], [0, 220, 255]]},
+    {"id": "neon", "name": "霓虹", "mode": "horizontal", "stops": [[255, 0, 210], [150, 0, 255], [40, 90, 255], [0, 235, 255]]},
+    {"id": "sunset", "name": "日落", "mode": "horizontal", "stops": [[110, 0, 160], [255, 0, 120], [255, 110, 0], [255, 220, 80]]},
+    {"id": "ocean", "name": "海洋", "mode": "horizontal", "stops": [[0, 30, 90], [0, 110, 220], [0, 220, 255], [200, 255, 255]]},
+    {"id": "emerald", "name": "翡翠", "mode": "horizontal", "stops": [[0, 70, 30], [0, 180, 70], [90, 255, 120], [210, 255, 220]]},
+    {"id": "candy", "name": "糖果", "mode": "horizontal", "stops": [[255, 100, 170], [255, 170, 100], [255, 240, 120], [120, 220, 255]]},
+    {"id": "mono", "name": "银白", "mode": "horizontal", "stops": [[255, 255, 255], [150, 150, 150]]},
+
+    # AS1000 风格 16 色
+    {"id": "v_bgr", "name": "上下·蓝绿红", "mode": "vertical", "stops": [[10, 40, 255], [0, 200, 120], [255, 40, 40]]},
+    {"id": "v_wbp", "name": "上下·白蓝粉", "mode": "vertical", "stops": [[255, 255, 255], [40, 130, 255], [255, 90, 210]]},
+    {"id": "v_gyr", "name": "上下·绿黄红", "mode": "vertical", "stops": [[0, 200, 80], [255, 230, 0], [255, 40, 30]]},
+    {"id": "h_rainbow", "name": "左右·七彩", "mode": "horizontal", "stops": [[255, 0, 0], [255, 128, 0], [255, 255, 0], [0, 255, 0], [0, 220, 255], [0, 80, 255], [180, 0, 255]]},
+    {"id": "h_rainbow_move", "name": "滚动·七彩", "mode": "horizontal-scroll", "scroll": 0.16,
+     "stops": [[255, 0, 0], [255, 128, 0], [255, 255, 0], [0, 255, 0], [0, 220, 255], [0, 80, 255], [180, 0, 255]]},
+    {"id": "rainbow_bands", "name": "条状·七彩", "mode": "bands",
+     "colors": [[255, 0, 0], [255, 130, 0], [255, 255, 0], [0, 255, 0], [0, 220, 255], [40, 80, 255], [190, 0, 255]],
+     "stops": [[255, 0, 0], [255, 130, 0], [255, 255, 0], [0, 255, 0], [0, 220, 255], [40, 80, 255], [190, 0, 255]]},
+    {"id": "red", "name": "红", "mode": "solid", "stops": [[255, 0, 0], [255, 0, 0]]},
+    {"id": "green", "name": "绿", "mode": "solid", "stops": [[0, 255, 0], [0, 255, 0]]},
+    {"id": "blue", "name": "蓝", "mode": "solid", "stops": [[0, 0, 255], [0, 0, 255]]},
+    {"id": "yellow", "name": "黄", "mode": "solid", "stops": [[255, 255, 0], [255, 255, 0]]},
+    {"id": "azure", "name": "蔚蓝", "mode": "solid", "stops": [[0, 180, 255], [0, 180, 255]]},
+    {"id": "purple", "name": "紫", "mode": "solid", "stops": [[190, 0, 255], [190, 0, 255]]},
+    {"id": "white", "name": "白", "mode": "solid", "stops": [[255, 255, 255], [255, 255, 255]]},
+    {"id": "orange", "name": "橙", "mode": "solid", "stops": [[255, 90, 0], [255, 90, 0]]},
+    {"id": "emerald2", "name": "艾绿", "mode": "solid", "stops": [[0, 255, 130], [0, 255, 130]]},
+    {"id": "pink", "name": "粉红", "mode": "solid", "stops": [[255, 80, 170], [255, 80, 170]]},
 ]
 
+EFFECT_GROUPS = [
+    {"id": "all", "name": "全部"},
+    {"id": "bars", "name": "频谱柱"},
+    {"id": "mirror", "name": "镜像"},
+    {"id": "dots", "name": "点阵"},
+    {"id": "wave", "name": "波形"},
+    {"id": "style", "name": "风格"},
+]
+
+# 22 AS1000-style mood modes. They are bar presets: width/spacing, mirror and
+# the animation of the floating peak dot. The 7 original effects are also
+# included and remain selectable.
 EFFECTS = [
-    {"id": "bars", "name": "经典频谱柱", "desc": "频谱柱按频率排列，低音在左，高音在右，支持峰值点、星点和波形叠加。"},
-    {"id": "mirror", "name": "居中对称", "desc": "频谱从中心向两侧镜像展开，低音位于中心。"},
-    {"id": "dots", "name": "点阵柱", "desc": "64 列 2×2 LED 点阵柱，复古频谱灯风格。"},
-    {"id": "blocks", "name": "复古分段", "desc": "32 列、每列 6 段的块状电平表，复古硬件风格。"},
-    {"id": "wave", "name": "示波器", "desc": "整屏波形曲线加拖影，不显示频谱柱。"},
-    {"id": "fire", "name": "火焰", "desc": "按高度热力渐变的火焰柱，火星向上飘散。"},
-    {"id": "curve", "name": "频谱曲线", "desc": "连续曲线轮廓与半透明填充。"},
+    {"id": "bars", "name": "经典频谱柱", "desc": "频谱柱按频率排列，低音在左，高音在右，支持峰值点、星点和波形叠加。", "group": "bars"},
+    {"id": "hair_fall", "name": "最细条·浮点下落", "desc": "1px 极细柱，白色浮点从柱顶缓慢下落。", "group": "bars"},
+    {"id": "fine_fall", "name": "次细条·浮点下落", "desc": "细柱与间隔，白色浮点从柱顶下落。", "group": "bars"},
+    {"id": "gap_fall", "name": "次细间隔·浮点下落", "desc": "次细间隔柱，白色浮点从柱顶下落。", "group": "bars"},
+    {"id": "thick_fall", "name": "粗条间隔·浮点下落", "desc": "粗柱间隔，白色浮点从柱顶下落。", "group": "bars"},
+    {"id": "hair_plain", "name": "最细条", "desc": "1px 极细频谱柱，不带浮点，画面干净。", "group": "bars"},
+    {"id": "fine_plain", "name": "次细条", "desc": "细柱与间隔，不带浮点。", "group": "bars"},
+    {"id": "gap_plain", "name": "次细间隔", "desc": "次细间隔柱，不带浮点。", "group": "bars"},
+    {"id": "thick_plain", "name": "粗条间隔", "desc": "粗柱间隔，不带浮点。", "group": "bars"},
+    {"id": "hair_up", "name": "最细条·上溢浮点", "desc": "1px 极细柱，浮点从柱顶持续向上溢出画面。", "group": "bars"},
+    {"id": "thick_up", "name": "粗条间隔·上溢浮点", "desc": "粗柱间隔，浮点持续向上溢出画面。", "group": "bars"},
+    {"id": "thick_bounce", "name": "粗条间隔·顶起消失", "desc": "粗柱间隔，浮点被柱顶顶起，追上后消失。", "group": "bars"},
+    {"id": "hair_mirror_fall", "name": "最细镜像·浮点下落", "desc": "以中轴左右镜像，低频在中心，浮点下落。", "group": "mirror"},
+    {"id": "fine_mirror_fall", "name": "次细镜像·浮点下落", "desc": "次细柱左右镜像，低频从中心向外，浮点下落。", "group": "mirror"},
+    {"id": "gap_mirror_fall", "name": "次细间隔镜像·浮点下落", "desc": "次细间隔柱镜像，浮点下落。", "group": "mirror"},
+    {"id": "thick_mirror_fall", "name": "粗条镜像·浮点下落", "desc": "粗柱间隔镜像，浮点下落。", "group": "mirror"},
+    {"id": "hair_mirror_plain", "name": "最细镜像", "desc": "1px 极细柱左右镜像，不带浮点。", "group": "mirror"},
+    {"id": "fine_mirror_plain", "name": "次细镜像", "desc": "次细柱左右镜像，不带浮点。", "group": "mirror"},
+    {"id": "gap_mirror_plain", "name": "次细间隔镜像", "desc": "次细间隔柱镜像，不带浮点。", "group": "mirror"},
+    {"id": "thick_mirror_plain", "name": "粗条镜像", "desc": "粗柱间隔镜像，不带浮点。", "group": "mirror"},
+    {"id": "hair_mirror_both", "name": "最细镜像·上下溢出", "desc": "最细镜像柱，浮点同时向上溢出、向下回落。", "group": "mirror"},
+    {"id": "short_dots", "name": "短单点", "desc": "64 列短单点，只显示每个频段的当前电平。", "group": "dots"},
+    {"id": "long_dots", "name": "长单点", "desc": "64 列长单点，按电平拉出短光柱。", "group": "dots"},
+    {"id": "dots", "name": "点阵柱", "desc": "64 列 2×2 LED 点阵柱，复古频谱灯风格。", "group": "dots"},
+    {"id": "wave", "name": "示波器", "desc": "整屏波形曲线加拖影，不显示频谱柱。", "group": "wave"},
+    {"id": "curve", "name": "频谱曲线", "desc": "连续曲线轮廓与半透明填充。", "group": "wave"},
+    {"id": "blocks", "name": "复古分段", "desc": "32 列、每列 6 段的块状电平表，复古硬件风格。", "group": "style"},
+    {"id": "fire", "name": "火焰", "desc": "按高度热力渐变的火焰柱，火星向上飘散。", "group": "style"},
+    {"id": "mirror", "name": "居中对称", "desc": "居中镜像频谱，支持峰值、星点和波形叠加。", "group": "mirror"},
 ]
 EFFECT_IDS = {e["id"] for e in EFFECTS}
+
+# effect id -> geometry and floating-dot animation for the AS1000-style preset
+# cards. Widths are in output pixels so the look stays consistent when the
+# output resolution changes.
+BAR_MODES = {
+    "hair_fall": {"style": "hair", "mirror": False, "float": "fall"},
+    "fine_fall": {"style": "fine", "mirror": False, "float": "fall"},
+    "gap_fall": {"style": "gap", "mirror": False, "float": "fall"},
+    "thick_fall": {"style": "thick", "mirror": False, "float": "fall"},
+    "hair_plain": {"style": "hair", "mirror": False, "float": "none"},
+    "fine_plain": {"style": "fine", "mirror": False, "float": "none"},
+    "gap_plain": {"style": "gap", "mirror": False, "float": "none"},
+    "thick_plain": {"style": "thick", "mirror": False, "float": "none"},
+    "hair_up": {"style": "hair", "mirror": False, "float": "up"},
+    "thick_up": {"style": "thick", "mirror": False, "float": "up"},
+    "thick_bounce": {"style": "thick", "mirror": False, "float": "bounce"},
+    "hair_mirror_fall": {"style": "hair", "mirror": True, "float": "fall"},
+    "fine_mirror_fall": {"style": "fine", "mirror": True, "float": "fall"},
+    "gap_mirror_fall": {"style": "gap", "mirror": True, "float": "fall"},
+    "thick_mirror_fall": {"style": "thick", "mirror": True, "float": "fall"},
+    "hair_mirror_plain": {"style": "hair", "mirror": True, "float": "none"},
+    "fine_mirror_plain": {"style": "fine", "mirror": True, "float": "none"},
+    "gap_mirror_plain": {"style": "gap", "mirror": True, "float": "none"},
+    "thick_mirror_plain": {"style": "thick", "mirror": True, "float": "none"},
+    "hair_mirror_both": {"style": "hair", "mirror": True, "float": "both"},
+}
+
+BAR_STYLES = {
+    "hair": (1, 1),
+    "fine": (2, 1),
+    "gap": (3, 2),
+    "thick": (5, 3),
+}
 
 DEFAULT_SETTINGS = {
     "effect": "bars",
@@ -130,8 +226,16 @@ DEFAULT_SETTINGS = {
 }
 
 
-def build_palette(stops):
-    stops = np.asarray(stops, dtype=np.float32) / 255.0
+def build_palette(spec):
+    mode = spec.get("mode", "horizontal")
+    if mode == "bands":
+        colors = np.asarray(spec["colors"], dtype=np.uint8)
+        idx = np.arange(256) * len(colors) // 256
+        return np.clip(colors[idx], 0, 255).astype(np.uint8)
+    if mode == "solid":
+        rgb = np.asarray(spec["stops"][0], dtype=np.uint8)
+        return np.repeat(rgb[None, :], 256, axis=0)
+    stops = np.asarray(spec["stops"], dtype=np.float32) / 255.0
     n = stops.shape[0]
     xs = np.linspace(0.0, 1.0, n)
     xi = np.linspace(0.0, 1.0, 256)
@@ -139,7 +243,8 @@ def build_palette(stops):
     return (np.clip(cols, 0.0, 1.0) * 255.0).astype(np.uint8)
 
 
-PALETTES = {d["id"]: build_palette(d["stops"]) for d in PALETTE_DEFS}
+PALETTE_SPECS = {d["id"]: d for d in PALETTE_DEFS}
+PALETTES = {d["id"]: build_palette(d) for d in PALETTE_DEFS}
 PALETTE_LISTS = {k: [tuple(int(v) for v in row) for row in arr] for k, arr in PALETTES.items()}
 
 HEAT_STOPS = np.array([
@@ -530,16 +635,25 @@ class WallRenderer:
         self.wave_center_big = int(height * 0.55)
         self.wave_amp_big = max(4, int(height * 0.34))
         self.peaks = np.zeros(0, dtype=np.float32)
+        self.peaks_up = np.zeros(0, dtype=np.float32)
+        self.hold_peaks = np.zeros(0, dtype=np.float32)
+        self.peak_up_speed = max(10.0, height * 0.35)
         self.smooth_prev = np.zeros(N_BANDS, dtype=np.float32)
         self.particles = []
         self.wave_hist = []
         self.rng = np.random.default_rng(20261217)
         self._key = None
         self._fire_strips = {}
+        self._vg_cache = {}
+        self._palette_id = None
+        self._palette_mode = "horizontal"
+        self.clock = 0.0
         self.cyan = (0, 225, 255)
 
     def _clear(self):
         self.peaks = np.zeros(0, dtype=np.float32)
+        self.peaks_up = np.zeros(0, dtype=np.float32)
+        self.hold_peaks = np.zeros(0, dtype=np.float32)
         self.smooth_prev = np.zeros(N_BANDS, dtype=np.float32)
         self.particles = []
         self.wave_hist = []
@@ -547,6 +661,7 @@ class WallRenderer:
     def reset_state(self):
         self._clear()
         self._key = None
+        self.clock = 0.0
 
     def _resample(self, h, n, mode="mean"):
         if n == len(h):
@@ -561,6 +676,124 @@ class WallRenderer:
         cell = max(1, width // n)
         bar_px = cell if cell <= 2 else cell - 1
         return cell, bar_px
+
+    def _style_layout(self, style, mirror):
+        """Pixel-accurate bar placements for an AS1000 style.
+
+        Returns (placements, centres, n) where every placement is
+        (band_index, x0, x1) and `centres[band]` holds one or two x
+        positions (two for mirror modes). Low frequencies sit at the
+        centre for mirror layouts.
+        """
+        cell, bar = BAR_STYLES[style]
+        placements = []
+        if mirror:
+            center = self.W // 2
+            n = max(1, (self.W - center + cell - 1) // cell)
+            centres = [[] for _ in range(n)]
+            for i in range(n):
+                for bx in (center - (i + 1) * cell, center + i * cell):
+                    x0 = max(0, bx)
+                    x1 = min(self.W - 1, bx + bar - 1)
+                    if x0 <= x1:
+                        placements.append((i, x0, x1))
+                        centres[i].append((x0 + x1) // 2)
+        else:
+            n = max(1, self.W // cell)
+            offset = (self.W - n * cell) // 2
+            centres = [[] for _ in range(n)]
+            for i in range(n):
+                x0 = offset + i * cell
+                x1 = min(self.W - 1, x0 + bar - 1)
+                placements.append((i, x0, x1))
+                centres[i].append((x0 + x1) // 2)
+        return placements, centres, n
+
+    def _span_layout(self, n):
+        """n bars distributed across the whole panel, with 1px gaps when
+        there is room. The classic effect used `width // n` before, which
+        left 47 of 175 columns empty at 128 bands and overflowed at 256.
+        """
+        n = max(1, min(int(n), self.W))
+        gaps = 1 if n * 2 - 1 <= self.W else 0
+        placements = []
+        centres = [[] for _ in range(n)]
+        for i in range(n):
+            edge0 = int(i * self.W / n + 0.5)
+            edge1 = int((i + 1) * self.W / n + 0.5)
+            x0 = edge0
+            x1 = edge1 - 1 - gaps
+            if x1 < x0:
+                x1 = edge1 - 1
+            if x0 > self.W - 1:
+                break
+            placements.append((i, x0, min(self.W - 1, x1)))
+            centres[i].append((x0 + min(self.W - 1, x1)) // 2)
+        return placements, centres, n
+
+    def _frame_palette(self, palette_id):
+        """Colour list for this frame (handles the scrolling ramp)."""
+        spec = PALETTE_SPECS.get(palette_id) or PALETTE_SPECS["rainbow"]
+        pal = PALETTE_LISTS[spec["id"]]
+        if spec.get("mode") == "horizontal-scroll":
+            speed = float(spec.get("scroll", 0.15))
+            shift = int(self.clock * speed * 256.0) % 256
+            if shift:
+                arr = np.roll(PALETTES[spec["id"]], shift, axis=0)
+                pal = [tuple(int(v) for v in row) for row in arr]
+        return pal, spec
+
+    def _vertical_gradient(self, pal):
+        key = self._palette_id
+        cached = self._vg_cache.get(key)
+        if cached is not None:
+            return cached
+        idx = np.linspace(255, 0, self.H).astype(int)
+        rows = np.asarray(pal, dtype=np.uint8)[idx]
+        arr = np.repeat(rows[:, None, :], self.W, axis=1)
+        cached = Image.fromarray(arr, "RGB")
+        self._vg_cache[key] = cached
+        return cached
+
+    def _paint_placements(self, img, d, placements, hpx, pal, n):
+        """Fill bar rectangles. Vertical palettes fill the whole panel
+        gradient through a 1-bit mask so one paste colours every bar."""
+        if not placements:
+            return
+        if self._palette_mode == "vertical":
+            mask = Image.new("L", (self.W, self.H), 0)
+            md = ImageDraw.Draw(mask)
+            for i, x0, x1 in placements:
+                height = int(hpx[i])
+                if height > 0:
+                    md.rectangle([x0, self.base - height + 1, x1, self.base], fill=255)
+            img.paste(self._vertical_gradient(pal), (0, 0), mask)
+            return
+        colors = self._pal_colors(pal, n)
+        for i, x0, x1 in placements:
+            height = int(hpx[i])
+            if height > 0:
+                d.rectangle([x0, self.base - height + 1, x1, self.base], fill=colors[i])
+
+    def _peak_markers(self, d, centres, values, stride=1, size=1,
+                      hpx=None, require_above=False):
+        for i in range(0, len(values), stride):
+            pk = int(round(float(values[i])))
+            if pk <= 0:
+                continue
+            if require_above and hpx is not None and pk <= int(hpx[i]):
+                continue
+            y = self.base - pk
+            if y < 0 or y >= self.base:
+                continue
+            for cx in centres[i]:
+                if size > 1:
+                    y0 = max(0, y - 1)
+                    x0 = max(0, cx - 1)
+                    d.rectangle([x0, y0, min(self.W - 1, x0 + size - 1),
+                                 min(self.H - 1, y0 + size - 1)], fill=(255, 255, 255))
+                else:
+                    d.point((cx, y), fill=(255, 255, 255))
 
     def _text(self, d, text, x, y, color, scale=2):
         cx = x
@@ -597,6 +830,29 @@ class WallRenderer:
         if active:
             self.peaks = np.maximum(hvals, np.maximum(self.peaks - speed * dt, 0.0))
         return self.peaks
+
+    def _step_up_peaks(self, hvals, active, dt, speed=None):
+        """Floating dots that keep rising above the bars and then leave the
+        top of the panel. Values are pixel heights, so a value above max_h
+        is already outside the bar area."""
+        speed = self.peak_up_speed if speed is None else speed
+        hvals = np.asarray(hvals, dtype=np.float32)
+        if len(self.peaks_up) != len(hvals):
+            self.peaks_up = np.zeros(len(hvals), dtype=np.float32)
+        if active:
+            self.peaks_up = np.maximum(hvals, self.peaks_up + speed * dt)
+            self.peaks_up[self.peaks_up > self.H + 4] = 0.0
+        return self.peaks_up
+
+    def _step_hold_peaks(self, hvals, active, dt):
+        """Peak dots that are pushed up by the bar and disappear when the
+        bar catches up with them again (AS1000's "顶起后消失")."""
+        hvals = np.asarray(hvals, dtype=np.float32)
+        if len(self.hold_peaks) != len(hvals):
+            self.hold_peaks = np.zeros(len(hvals), dtype=np.float32)
+        if active:
+            self.hold_peaks = np.maximum(hvals, self.hold_peaks)
+        return self.hold_peaks
 
     def _particles(self, d, hpx, centers, colors, active, dt, ember=False):
         alive = []
@@ -662,90 +918,136 @@ class WallRenderer:
 
     def _draw_bars_effect(self, img, d, h256, wave, settings, active, dt, pal):
         n = int(settings["bands"])
+        placements, centers, n = self._span_layout(n)
         h = self._resample(h256, n)
-        cell, bar_px = self._layout(self.W, n)
         hpx = np.round(h * self.max_h).astype(int)
         colors = self._pal_colors(pal, n)
-        centers = []
-        for i in range(n):
-            x0 = i * cell
-            x1 = min(self.W - 1, x0 + bar_px - 1)
-            if hpx[i] > 0:
-                d.rectangle([x0, self.base - hpx[i] + 1, x1, self.base], fill=colors[i])
-            centers.append([x0 + bar_px // 2])
+        self._paint_placements(img, d, placements, hpx, pal, n)
         if settings.get("peaks"):
             peaks = self._step_peaks(hpx.astype(np.float32), active, dt)
-            step = max(1, n // 64)
-            for i in range(0, n, step):
-                pk = int(round(float(peaks[i])))
-                if pk > 0:
-                    y = self.base - pk
-                    if y >= 1:
-                        d.point((centers[i][0], y), fill=(255, 255, 255))
+            step = max(1, n // 72)
+            self._peak_markers(d, centers, peaks, stride=step)
+        if settings.get("wave_overlay"):
+            self._wave_overlay(d, wave)
+        if settings.get("particles"):
+            self._particles(d, hpx.astype(np.float32), centers, colors, active, dt)
+
+    def _draw_bar_mode(self, img, d, h256, wave, settings, active, dt, pal,
+                       style, mirror, float_mode):
+        """Shared renderer for the 22 AS1000-style bar presets."""
+        placements, centers, n = self._style_layout(style, mirror)
+        h = self._resample(h256, n)
+        hpx = np.round(h * self.max_h).astype(int)
+        colors = self._pal_colors(pal, n)
+        self._paint_placements(img, d, placements, hpx, pal, n)
+        step = max(1, n // 72)
+        size = 2 if BAR_STYLES[style][1] >= 3 else 1
+        if settings.get("peaks", True) and float_mode != "none":
+            if float_mode in ("fall", "both"):
+                peaks = self._step_peaks(hpx.astype(np.float32), active, dt)
+                self._peak_markers(d, centers, peaks, stride=step, size=size)
+            if float_mode in ("up", "both"):
+                up = self._step_up_peaks(hpx.astype(np.float32), active, dt)
+                self._peak_markers(d, centers, up, stride=step, size=size)
+            if float_mode == "bounce":
+                held = self._step_hold_peaks(hpx.astype(np.float32), active, dt)
+                self._peak_markers(d, centers, held, stride=step, size=size,
+                                   hpx=hpx, require_above=True)
+        if settings.get("wave_overlay"):
+            self._wave_overlay(d, wave)
+        # The no-dot modes stay clean even when star particles are enabled.
+        if settings.get("particles") and float_mode != "none":
+            self._particles(d, hpx.astype(np.float32), centers, colors, active, dt)
+
+    def _draw_dot_mode(self, img, d, h256, wave, settings, active, dt, pal,
+                       long_dots=False):
+        """AS1000's short/long single-dot modes: 64 sample points, no bar."""
+        placements, centers, n = self._span_layout(min(64, self.W))
+        h = self._resample(h256, n)
+        hpx = np.round(h * self.max_h).astype(int)
+        colors = self._pal_colors(pal, n)
+        streak = max(3, self.H // 14) if long_dots else 1
+        vertical = self._palette_mode == "vertical"
+        for i, x0, x1 in placements:
+            cx = (x0 + x1) // 2
+            y = max(0, self.base - int(hpx[i]))
+            c = colors[i]
+            if vertical:
+                c = pal[min(255, int((self.base - y) * 255 / max(1, self.base)))]
+            if long_dots:
+                d.line([(cx, y), (cx, min(self.base, y + streak - 1))], fill=c, width=1)
+            else:
+                d.point((cx, y), fill=c)
+        if settings.get("peaks"):
+            peaks = self._step_peaks(hpx.astype(np.float32), active, dt)
+            self._peak_markers(d, centers, peaks, stride=max(1, n // 72))
         if settings.get("wave_overlay"):
             self._wave_overlay(d, wave)
         if settings.get("particles"):
             self._particles(d, hpx.astype(np.float32), centers, colors, active, dt)
 
     def _draw_mirror_effect(self, img, d, h256, wave, settings, active, dt, pal):
-        n = min(int(settings["bands"]), self.W // 2)
+        # Legacy 居中对称 mode: keeps the old band-count geometry, but now
+        # uses the full width (the old n = W//2 left the last column black)
+        # and shares the vertical-gradient / peak helpers with the new modes.
+        n = min(int(settings["bands"]), (self.W + 1) // 2)
         h = self._resample(h256, n)
         half = self.W // 2
         cell = max(1, half // n)
         bar_px = cell if cell <= 2 else cell - 1
         hpx = np.round(h * self.max_h).astype(int)
         colors = self._pal_colors(pal, n)
-        centers = []
+        placements = []
+        centers = [[] for _ in range(n)]
         for i in range(n):
             xl = half - (i + 1) * cell
             xr = half + i * cell
-            for x0 in (xl, xr):
-                if hpx[i] > 0:
-                    d.rectangle([x0, self.base - hpx[i] + 1, x0 + bar_px - 1, self.base], fill=colors[i])
-            centers.append([xl + bar_px // 2, xr + bar_px // 2])
+            for bx in (xl, xr):
+                x0 = max(0, bx)
+                x1 = min(self.W - 1, bx + bar_px - 1)
+                if x0 <= x1:
+                    placements.append((i, x0, x1))
+                    centers[i].append((x0 + x1) // 2)
+        self._paint_placements(img, d, placements, hpx, pal, n)
         if settings.get("peaks"):
             peaks = self._step_peaks(hpx.astype(np.float32), active, dt)
-            step = max(1, n // 64)
-            for i in range(0, n, step):
-                pk = int(round(float(peaks[i])))
-                if pk > 0:
-                    y = self.base - pk
-                    if y >= 1:
-                        for cx in centers[i]:
-                            d.point((cx, y), fill=(255, 255, 255))
+            step = max(1, n // 72)
+            self._peak_markers(d, centers, peaks, stride=step)
         if settings.get("wave_overlay"):
             self._wave_overlay(d, wave)
         if settings.get("particles"):
             self._particles(d, hpx.astype(np.float32), centers, colors, active, dt)
 
     def _draw_dots_effect(self, img, d, h256, wave, settings, active, dt, pal):
-        # A 64-column LED dot matrix: 2x2 dots with 2px gaps on both axes.
-        n = 64
+        # 64-column LED dot matrix, spread across the full panel. The old
+        # fixed cells left the rightmost columns blank at 175px and made
+        # dots wider than their cells at 64px.
+        n = min(64, self.W)
+        placements, centers, n = self._span_layout(n)
         h = self._resample(h256, n)
-        cell = self.W // n  # 4
-        dot_w = 2
-        xoff = (cell - dot_w) // 2
         hpx = np.round(h * self.max_h).astype(int)
         colors = self._pal_colors(pal, n)
-        centers = []
+        dot_w = 2 if self.W >= n * 4 else 1
+        dot_h = dot_w
+        y_step = max(2, dot_h * 2)
+        topy0 = self.base - dot_h + 1
         for i in range(n):
-            x0 = i * cell + xoff
-            centers.append([i * cell + cell // 2])
-            if hpx[i] > 0:
-                top = self.base - hpx[i] + 1
-                y = self.base - 1
-                while y >= top:
-                    d.rectangle([x0, y, x0 + dot_w - 1, y + 1], fill=colors[i])
-                    y -= 4
+            cx = centers[i][0]
+            x0 = max(0, min(self.W - dot_w, cx - dot_w // 2))
+            if hpx[i] <= 0:
+                continue
+            top = self.base - hpx[i] + 1
+            topy = topy0
+            while topy >= top:
+                c = colors[i]
+                if self._palette_mode == "vertical":
+                    cy = topy + dot_h // 2
+                    c = pal[min(255, int((self.base - cy) * 255 / max(1, self.base)))]
+                d.rectangle([x0, topy, x0 + dot_w - 1, topy + dot_h - 1], fill=c)
+                topy -= y_step
         if settings.get("peaks"):
             peaks = self._step_peaks(hpx.astype(np.float32), active, dt)
-            step = max(1, n // 64)
-            for i in range(0, n, step):
-                pk = int(round(float(peaks[i])))
-                if pk > 0:
-                    y = self.base - pk
-                    if y >= 1:
-                        d.point((centers[i][0], y), fill=(255, 255, 255))
+            self._peak_markers(d, centers, peaks, stride=max(1, n // 64))
         if settings.get("wave_overlay"):
             self._wave_overlay(d, wave)
         if settings.get("particles"):
@@ -753,36 +1055,44 @@ class WallRenderer:
 
     def _draw_blocks_effect(self, img, d, h256, wave, settings, active, dt, pal):
         n = 32
+        placements, centers, n = self._span_layout(n)
         h = self._resample(h256, n, mode="max")
         lit = np.round(h * 6).astype(int)
-        cell = self.W // n
-        bar_px = cell - 2
         colors = self._pal_colors(pal, n)
-        centers = []
-        for i in range(n):
-            x0 = i * cell
-            x1 = min(self.W - 1, x0 + bar_px - 1)
-            centers.append([x0 + bar_px // 2])
+        gap = max(1, int(round(self.max_h * 0.033)))
+        seg_h = max(2, (self.max_h - 5 * gap) // 6)
+        step = seg_h + gap
+        vertical = self._palette_mode == "vertical"
+        mask = Image.new("L", (self.W, self.H), 0) if vertical else None
+        md = ImageDraw.Draw(mask) if mask is not None else None
+        xs = {}
+        for i, x0, x1 in placements:
+            xs[i] = (x0, x1)
             for k in range(lit[i]):
-                y1 = self.base - 8 * k
-                y0 = y1 - 5
+                y1 = self.base - step * k
+                y0 = y1 - seg_h + 1
                 if y0 >= 1:
-                    d.rectangle([x0, y0, x1, y1], fill=colors[i])
+                    if vertical:
+                        md.rectangle([x0, y0, x1, y1], fill=255)
+                    else:
+                        d.rectangle([x0, y0, x1, y1], fill=colors[i])
+        if vertical and mask is not None:
+            img.paste(self._vertical_gradient(pal), (0, 0), mask)
         if settings.get("peaks"):
             peaks = self._step_peaks(lit.astype(np.float32), active, dt, speed=3.0)
             for i in range(n):
                 pk = int(round(float(peaks[i])))
                 if pk > lit[i] and pk > 0:
                     k = pk - 1
-                    y1 = self.base - 8 * k
-                    y0 = y1 - 5
-                    if y0 >= 1:
-                        x0 = i * cell
-                        d.rectangle([x0, y0, x0 + bar_px - 1, y1], fill=(255, 255, 255))
+                    y1 = self.base - step * k
+                    y0 = y1 - seg_h + 1
+                    if y0 >= 1 and i in xs:
+                        x0, x1 = xs[i]
+                        d.rectangle([x0, y0, x1, y1], fill=(255, 255, 255))
         if settings.get("wave_overlay"):
             self._wave_overlay(d, wave)
         if settings.get("particles"):
-            hp = np.maximum(lit * 8 - 2, 0).astype(np.float32)
+            hp = np.maximum(lit * step - gap, 0).astype(np.float32)
             self._particles(d, hp, centers, colors, active, dt)
 
     def _draw_curve_effect(self, img, d, h256, wave, settings, active, dt, pal):
@@ -829,17 +1139,15 @@ class WallRenderer:
             d.line([(x, y0), (x + 1, y1)], fill=pal[min(255, x * 256 // self.W)], width=1)
 
     def _draw_fire_effect(self, img, d, h256, wave, settings, active, dt, pal):
-        n = int(settings["bands"])
+        placements, centers, n = self._span_layout(int(settings["bands"]))
         h = self._resample(h256, n)
-        cell, bar_px = self._layout(self.W, n)
         hpx = np.round(h * self.max_h).astype(int)
-        centers = []
         colors = self._pal_colors(pal, n)
-        for i in range(n):
-            x0 = i * cell
+        for i, x0, x1 in placements:
+            bar_px = x1 - x0 + 1
             if hpx[i] > 0:
-                img.paste(self._fire_strip(bar_px, int(hpx[i])), (x0, self.base - int(hpx[i]) + 1))
-            centers.append([x0 + bar_px // 2])
+                img.paste(self._fire_strip(bar_px, int(hpx[i])),
+                          (x0, self.base - int(hpx[i]) + 1))
         if settings.get("wave_overlay"):
             self._wave_overlay(d, wave)
         if settings.get("particles"):
@@ -853,6 +1161,8 @@ class WallRenderer:
         if key != self._key:
             self._clear()
             self._key = key
+        if active:
+            self.clock += dt
 
         W, H = self.W, self.H
         h256 = np.clip(np.asarray(bands, dtype=np.float32) * float(settings.get("gain", 1.0)), 0.0, 1.0)
@@ -875,11 +1185,20 @@ class WallRenderer:
             k = max(2, len(h256) // 32)
             lvl = float(np.mean(np.sort(h256)[-k:]))
 
-        pal = PALETTE_LISTS.get(settings.get("palette", "rainbow"), PALETTE_LISTS["rainbow"])
+        pal, pal_spec = self._frame_palette(settings.get("palette", "rainbow"))
+        self._palette_id = pal_spec["id"]
+        self._palette_mode = pal_spec.get("mode", "horizontal")
         img = Image.new("RGB", (W, H), (0, 0, 0))
         d = ImageDraw.Draw(img)
         if effect == "bars":
             self._draw_bars_effect(img, d, h256, wave, settings, active, dt, pal)
+        elif effect in BAR_MODES:
+            cfg = BAR_MODES[effect]
+            self._draw_bar_mode(img, d, h256, wave, settings, active, dt, pal,
+                                cfg["style"], cfg["mirror"], cfg["float"])
+        elif effect in ("short_dots", "long_dots"):
+            self._draw_dot_mode(img, d, h256, wave, settings, active, dt, pal,
+                                long_dots=(effect == "long_dots"))
         elif effect == "mirror":
             self._draw_mirror_effect(img, d, h256, wave, settings, active, dt, pal)
         elif effect == "dots":
@@ -1372,7 +1691,7 @@ class App:
         s["effect"] = effect
         r = WallRenderer(width, height)
         text = self._refresh_text(s, hz, online)
-        data = r.render(bands, wave, s, text=text, active=False, dt=1.0 / FPS)
+        data = r.render(bands, wave, s, text=text, active=True, dt=1.0 / FPS)
         img = Image.frombytes("RGB", (width, height), data)
         buf = io.BytesIO()
         img.save(buf, "PNG")
@@ -1386,6 +1705,7 @@ class App:
                 "width": self.width,
                 "height": self.height,
                 "effects": EFFECTS,
+                "effect_groups": EFFECT_GROUPS,
                 "palettes": PALETTE_DEFS,
                 "tracks": list(self._tracks),
                 "track": self.track_name,

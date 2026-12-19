@@ -99,6 +99,14 @@
   .tracks .tname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
   .tracks .tmeta{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap}
   .tracks .tflag{font-size:10px;color:var(--cyan);letter-spacing:1px}
+  .effect-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+  .effect-tab{
+    border:1px solid var(--line);background:#0c131e;color:var(--muted);border-radius:999px;
+    padding:5px 10px;font:inherit;font-size:11px;cursor:pointer;transition:.12s;
+  }
+  .effect-tab:hover{color:var(--text);border-color:rgba(56,225,255,.4)}
+  .effect-tab.active{background:rgba(56,225,255,.14);border-color:var(--cyan);color:#e6f9ff}
+  .effect-tab b{margin-left:5px;font-family:var(--mono);font-weight:600;opacity:.65}
   .effects{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
   .effect-card{
     display:flex;flex-direction:column;gap:7px;text-align:left;cursor:pointer;color:var(--text);
@@ -206,7 +214,8 @@
 
   <div class="col">
     <section class="card">
-      <div class="card-head"><h2>律动效果</h2><span class="hint">点击即可实时切换</span></div>
+      <div class="card-head"><h2>律动效果</h2><span class="hint" id="effect-hint">点击即可实时切换</span></div>
+      <div class="effect-tabs" id="effect-tabs"></div>
       <div class="effects" id="effects"></div>
     </section>
 
@@ -283,6 +292,8 @@ let toastTimer = null;
 let pendingSettings = {};
 let settingsTimer = null;
 let lastError = null;
+let effectFilter = "all";
+let lastThumbUpdate = 0;
 
 function toast(msg, ms = 2600) {
   const el = $("#toast");
@@ -321,7 +332,46 @@ function makeSeg(root, values, key) {
   }
 }
 
+function applyEffectFilter() {
+  document.querySelectorAll(".effect-tab").forEach((tab) => {
+    tab.classList.toggle("active", tab.dataset.group === effectFilter);
+  });
+  let shown = 0;
+  document.querySelectorAll(".effect-card").forEach((card) => {
+    const visible = effectFilter === "all" || card.dataset.group === effectFilter;
+    card.style.display = visible ? "" : "none";
+    if (visible) shown++;
+  });
+  const hint = $("#effect-hint");
+  if (hint && S) {
+    hint.textContent = `${shown} 种效果 · ${(S.palettes || []).length} 套配色 · 点击切换`;
+  }
+  if (built) updateThumbs(true);
+}
+
+function setEffectFilter(group) {
+  effectFilter = group;
+  applyEffectFilter();
+}
+
 function buildControls(s) {
+  const tabs = $("#effect-tabs");
+  tabs.innerHTML = "";
+  const counts = { all: s.effects.length };
+  for (const e of s.effects) counts[e.group] = (counts[e.group] || 0) + 1;
+  for (const g of (s.effect_groups || [{ id: "all", name: "全部" }])) {
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = "effect-tab";
+    tab.dataset.group = g.id;
+    tab.append(document.createTextNode(g.name));
+    const cnt = document.createElement("b");
+    cnt.textContent = String(counts[g.id] || 0);
+    tab.append(cnt);
+    tab.addEventListener("click", () => setEffectFilter(g.id));
+    tabs.append(tab);
+  }
+
   const eff = $("#effects");
   eff.innerHTML = "";
   for (const e of s.effects) {
@@ -329,10 +379,12 @@ function buildControls(s) {
     b.type = "button";
     b.className = "effect-card";
     b.dataset.effect = e.id;
+    b.dataset.group = e.group || "";
     const img = document.createElement("img");
     img.className = "thumb";
     img.alt = "";
     img.loading = "lazy";
+    img.decoding = "async";
     img.dataset.effect = e.id;
     img.src = "/api/thumb?effect=" + encodeURIComponent(e.id);
     const name = document.createElement("div");
@@ -356,9 +408,18 @@ function buildControls(s) {
     b.title = p.name;
     const sw = document.createElement("span");
     sw.className = "swatch";
-    const n = p.stops.length;
-    sw.style.background = "linear-gradient(90deg, " + p.stops.map((c, i) =>
-      `rgb(${c[0]},${c[1]},${c[2]}) ${(i / (n - 1) * 100).toFixed(0)}%`).join(", ") + ")";
+    const colors = p.colors || p.stops;
+    const n = colors.length;
+    const dir = p.mode === "vertical" ? "0deg" : "90deg";
+    if (p.mode === "solid") {
+      sw.style.background = `rgb(${colors[0][0]},${colors[0][1]},${colors[0][2]})`;
+    } else if (p.mode === "bands") {
+      sw.style.background = "linear-gradient(" + dir + ", " + colors.map((c, i) =>
+        `rgb(${c[0]},${c[1]},${c[2]}) ${(i / n * 100).toFixed(2)}% ${((i + 1) / n * 100).toFixed(2)}%`).join(", ") + ")";
+    } else {
+      sw.style.background = "linear-gradient(" + dir + ", " + colors.map((c, i) =>
+        `rgb(${c[0]},${c[1]},${c[2]}) ${(i / Math.max(1, n - 1) * 100).toFixed(0)}%`).join(", ") + ")";
+    }
     const nm = document.createElement("span");
     nm.textContent = p.name;
     b.append(sw, nm);
@@ -411,6 +472,7 @@ function applyState(s) {
   if (!built) {
     buildControls(s);
     built = true;
+    applyEffectFilter();
   }
 
   const board = $("#chip-board");
@@ -480,14 +542,15 @@ function applyState(s) {
   }
 
   const ph = $("#palette-hint");
+  const paletteCount = (s.palettes || []).length;
   if (st.effect === "fire") {
-    ph.textContent = "火焰使用热力配色，不受调色板影响";
+    ph.textContent = `${paletteCount} 套可选 · 火焰固定热力配色`;
     ph.className = "hint warn";
   } else if (st.effect === "wave") {
-    ph.textContent = "波形线跟随调色板";
+    ph.textContent = `${paletteCount} 套可选 · 波形线跟随调色板`;
     ph.className = "hint";
   } else {
-    ph.textContent = "";
+    ph.textContent = `${paletteCount} 套可选`;
     ph.className = "hint";
   }
 
@@ -628,10 +691,18 @@ function bindEvents() {
   document.addEventListener("drop", (e) => e.preventDefault());
 }
 
-function updateThumbs() {
+function updateThumbs(force = false) {
   if (!S || document.hidden) return;
+  const now = performance.now();
+  if (!force && now - lastThumbUpdate < 1800) return;
+  lastThumbUpdate = now;
   const ts = Date.now();
+  const vh = window.innerHeight || document.documentElement.clientHeight;
   document.querySelectorAll("img.thumb").forEach((img) => {
+    const card = img.closest(".effect-card");
+    if (!card || card.style.display === "none") return;
+    const r = img.getBoundingClientRect();
+    if (r.bottom < -160 || r.top > vh + 160) return;
     img.src = "/api/thumb?effect=" + encodeURIComponent(img.dataset.effect) + "&t=" + ts;
   });
 }
