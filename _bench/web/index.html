@@ -118,6 +118,21 @@
   .effect-card .thumb{display:block;width:100%;aspect-ratio:4/1;object-fit:cover;border-radius:7px;background:#000;image-rendering:pixelated}
   .effect-name{font-size:13px;font-weight:650}
   .effect-desc{font-size:11px;line-height:1.45;color:var(--muted)}
+  .clock-styles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:14px}
+  .clock-style{
+    display:flex;flex-direction:column;gap:6px;text-align:left;cursor:pointer;color:var(--text);
+    background:#0c131e;border:1px solid var(--line);border-radius:11px;padding:7px;font-family:inherit;
+    transition:.15s;
+  }
+  .clock-style:hover{border-color:rgba(56,225,255,.45);transform:translateY(-1px)}
+  .clock-style.active{border-color:var(--cyan);box-shadow:0 0 0 1px rgba(56,225,255,.45), 0 0 18px rgba(56,225,255,.12)}
+  .clock-style img{display:block;width:100%;aspect-ratio:4/1;object-fit:cover;border-radius:7px;background:#000;image-rendering:pixelated}
+  .clock-name{font-size:11px;color:var(--muted);padding-left:2px}
+  .clock-style.active .clock-name{color:#d9ecf7}
+  .slider-grid.clock-grid{grid-template-columns:1fr 1fr}
+  .clock-grid .slider{gap:7px}
+  .clock-grid select{width:100%}
+  .clock-grid select:disabled{opacity:.45;cursor:not-allowed}
   .palettes{display:flex;flex-wrap:wrap;gap:10px}
   .palette{
     display:flex;flex-direction:column;align-items:center;gap:6px;background:transparent;border:0;cursor:pointer;
@@ -170,7 +185,7 @@
     <div class="logo">▦</div>
     <div>
       <h1>LED WALL STUDIO</h1>
-      <div class="sub" id="res-sub">175×86 · Colorlight 5A-75E · 在线律动控制台</div>
+      <div class="sub" id="res-sub">175×86 · Colorlight 5A-75E · 在线律动 / 时间控制台</div>
     </div>
   </div>
   <div class="chips">
@@ -210,6 +225,20 @@
       <div class="drop" id="drop">把音乐文件拖到这里，或点击“上传音乐”</div>
       <ul class="tracks" id="tracks"></ul>
     </section>
+
+    <section class="card clock">
+      <div class="card-head"><h2>时间显示</h2><span class="hint" id="clock-hint"></span></div>
+      <div class="param">
+        <div class="param-title">显示方式</div>
+        <div class="seg" id="seg-clock-mode"></div>
+      </div>
+      <div class="clock-styles" id="clock-styles"></div>
+      <div class="slider-grid clock-grid">
+        <label class="slider"><span>叠加位置</span><select id="clock-pos"></select></label>
+        <label class="slider"><span>时间格式</span><span class="tog"><input type="checkbox" id="clock-seconds" checked><span>显示秒</span></span></label>
+      </div>
+      <div class="hint">使用本机时间；样式可先预览再切换，纯时钟模式会铺满整屏。</div>
+    </section>
   </div>
 
   <div class="col">
@@ -230,6 +259,10 @@
         <div class="param">
           <div class="param-title">屏幕分辨率 <span class="hint">需与板卡 bitstream / 布局一致</span></div>
           <select id="resolution"></select>
+        </div>
+        <div class="param">
+          <div class="param-title">推流帧率 <span class="hint">越接近面板刷新越顺滑（面板约 81 Hz）</span></div>
+          <div class="seg" id="seg-fps"></div>
         </div>
         <div class="param">
           <div class="param-title">频谱柱数量</div>
@@ -257,7 +290,7 @@
 </main>
 
 <footer>
-  音频从本机默认输出设备播放 · 刷新率每秒从板卡 /api/status 读取 · 页面关闭后推流与音乐仍会继续运行
+  音频从本机默认输出设备播放 · 时间使用本机时钟 · 刷新率每秒从板卡 /api/status 读取 · 页面关闭后推流与音乐仍会继续运行
 </footer>
 <div id="toast"></div>
 
@@ -427,6 +460,47 @@ function buildControls(s) {
     palRoot.append(b);
   }
 
+  const clockRoot = $("#clock-styles");
+  clockRoot.innerHTML = "";
+  for (const c of (s.clock_styles || [])) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "clock-style";
+    b.dataset.clockStyle = c.id;
+    const img = document.createElement("img");
+    img.className = "clock-thumb";
+    img.alt = c.name;
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.dataset.clockStyle = c.id;
+    img.src = "/api/clock_thumb?style=" + encodeURIComponent(c.id);
+    const nm = document.createElement("span");
+    nm.className = "clock-name";
+    nm.textContent = c.name;
+    b.append(img, nm);
+    b.addEventListener("click", () => setSetting({ clock_style: c.id }));
+    clockRoot.append(b);
+  }
+  makeSeg($("#seg-clock-mode"),
+    (s.clock_modes || []).map((m) => ({ value: m.value, label: m.label })),
+    "clock_mode");
+  const clockPos = $("#clock-pos");
+  clockPos.innerHTML = "";
+  for (const p of (s.clock_positions || [])) {
+    const o = document.createElement("option");
+    o.value = p.value;
+    o.textContent = p.label;
+    clockPos.append(o);
+  }
+  clockPos.addEventListener("change", () => setSetting({ clock_pos: clockPos.value }));
+  const clockSeconds = $("#clock-seconds");
+  if (clockSeconds) {
+    clockSeconds.addEventListener("change", () => setSetting({ clock_seconds: clockSeconds.checked }));
+  }
+
+  makeSeg($("#seg-fps"),
+    (s.target_fps_options || [30, 60, 80]).map((v) => ({ value: v, label: String(v) })),
+    "target_fps");
   makeSeg($("#seg-bands"), [
     { value: 64, label: "64" },
     { value: 128, label: "128" },
@@ -512,8 +586,8 @@ function applyState(s) {
   const resSel = $("#resolution");
   if (resSel && document.activeElement !== resSel) resSel.value = st.resolution;
   if (s.width && s.height) {
-    $("#res-sub").textContent = `${s.width}×${s.height} · Colorlight 5A-75E · 在线律动控制台`;
-    document.querySelectorAll("img.thumb").forEach((img) => {
+    $("#res-sub").textContent = `${s.width}×${s.height} · Colorlight 5A-75E · 在线律动 / 时间控制台`;
+    document.querySelectorAll("img.thumb, img.clock-thumb").forEach((img) => {
       img.style.aspectRatio = `${s.width} / ${s.height}`;
     });
   }
@@ -521,10 +595,38 @@ function applyState(s) {
     el.classList.toggle("active", el.dataset.effect === st.effect));
   document.querySelectorAll(".palette").forEach((el) =>
     el.classList.toggle("active", el.dataset.palette === st.palette));
+  document.querySelectorAll(".clock-style").forEach((el) =>
+    el.classList.toggle("active", el.dataset.clockStyle === st.clock_style));
   document.querySelectorAll("#seg-bands button").forEach((el) =>
     el.classList.toggle("active", +el.dataset.value === st.bands));
   document.querySelectorAll("#seg-scale button").forEach((el) =>
     el.classList.toggle("active", el.dataset.value === st.scale));
+  document.querySelectorAll("#seg-clock-mode button").forEach((el) =>
+    el.classList.toggle("active", el.dataset.value === st.clock_mode));
+  document.querySelectorAll("#seg-fps button").forEach((el) =>
+    el.classList.toggle("active", +el.dataset.value === Math.round(+st.target_fps)));
+  const clockPos = $("#clock-pos");
+  if (clockPos) {
+    if (document.activeElement !== clockPos) clockPos.value = st.clock_pos;
+    clockPos.disabled = st.clock_mode !== "overlay";
+  }
+  const clockSeconds = $("#clock-seconds");
+  if (clockSeconds && document.activeElement !== clockSeconds) {
+    clockSeconds.checked = !!st.clock_seconds;
+  }
+  const clockStyleInfo = (s.clock_styles || []).find((c) => c.id === st.clock_style);
+  const clockPosInfo = (s.clock_positions || []).find((p) => p.value === st.clock_pos);
+  const clockHint = $("#clock-hint");
+  if (clockHint) {
+    const styleName = clockStyleInfo ? clockStyleInfo.name : (st.clock_style || "");
+    if (st.clock_mode === "off") {
+      clockHint.textContent = "未显示";
+    } else if (st.clock_mode === "overlay") {
+      clockHint.textContent = `${styleName} · ${clockPosInfo ? clockPosInfo.label : ""}${st.clock_seconds ? " · 含秒" : ""}`;
+    } else {
+      clockHint.textContent = `${styleName}${st.clock_seconds ? " · 含秒" : ""}`;
+    }
+  }
 
   const setSlider = (id, key, fmt) => {
     const el = $("#" + id);
@@ -698,12 +800,16 @@ function updateThumbs(force = false) {
   lastThumbUpdate = now;
   const ts = Date.now();
   const vh = window.innerHeight || document.documentElement.clientHeight;
-  document.querySelectorAll("img.thumb").forEach((img) => {
-    const card = img.closest(".effect-card");
+  document.querySelectorAll("img.thumb, img.clock-thumb").forEach((img) => {
+    const card = img.closest(".effect-card, .clock-style");
     if (!card || card.style.display === "none") return;
     const r = img.getBoundingClientRect();
     if (r.bottom < -160 || r.top > vh + 160) return;
-    img.src = "/api/thumb?effect=" + encodeURIComponent(img.dataset.effect) + "&t=" + ts;
+    if (img.classList.contains("clock-thumb")) {
+      img.src = "/api/clock_thumb?style=" + encodeURIComponent(img.dataset.clockStyle) + "&t=" + ts;
+    } else {
+      img.src = "/api/thumb?effect=" + encodeURIComponent(img.dataset.effect) + "&t=" + ts;
+    }
   });
 }
 

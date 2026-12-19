@@ -32,6 +32,7 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from datetime import datetime
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -42,7 +43,13 @@ if os.path.isdir(BIN_DIR) and BIN_DIR not in os.environ.get("PATH", ""):
 
 WIDTH = int(os.environ.get("LED_WALL_WIDTH", "175"))
 HEIGHT = int(os.environ.get("LED_WALL_HEIGHT", "86"))
-FPS = 15.0
+# The audio analysis is solved at 80 fps so the renderer can be driven at
+# 30/60/80 fps without re-analysing the track when the target changes. FPS
+# stays as the analysis rate for the older command-line helpers.
+ANALYSIS_FPS = 80.0
+FPS = ANALYSIS_FPS
+TARGET_FPS_OPTIONS = [30, 60, 80]
+DEFAULT_TARGET_FPS = 80.0
 SR = 44100
 N_BANDS = 256
 MAX_SECONDS = 600.0
@@ -50,6 +57,14 @@ MAX_UPLOAD_BYTES = 150 * 1024 * 1024
 HEADER_FMT = "<2sHBBHH"
 MAX_PAYLOAD = 1462
 BYTES_PER_CHUNK = (MAX_PAYLOAD // 3) * 3  # 1461 (pixel aligned)
+# The gateware's UDP burst FIFO is only a handful of packets deep and drains
+# slower than gigabit line rate. Sending a 31-chunk frame as one burst overflows
+# it; this was previously hidden by a 15 fps target. Batch two packets, then
+# leave 400 us between batches: <= 5,000 packets/s, the card's clean ceiling.
+# At 175x86 a frame is 31 chunks, so the send phase costs ~6 ms and still fits
+# under both 60 and 80 fps.
+PACKET_BATCH = 2
+PACKET_BATCH_GAP = 0.0004
 ALLOWED_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wma"}
 
 # Selectable output geometries. The stream, the renderer, the preview and the
@@ -208,10 +223,34 @@ BAR_STYLES = {
     "thick": (5, 3),
 }
 
+CLOCK_STYLES = [
+    {"id": "ice", "name": "冰蓝", "stops": [[255, 255, 255], [180, 235, 255], [90, 180, 255], [30, 100, 255]]},
+    {"id": "rainbow", "name": "七彩霓虹", "stops": [[0, 220, 255], [0, 255, 150], [255, 235, 40], [255, 130, 30], [255, 40, 130], [190, 90, 255]]},
+    {"id": "pink", "name": "霓虹粉", "stops": [[255, 210, 255], [255, 100, 230], [255, 40, 170], [160, 40, 255]]},
+    {"id": "amber", "name": "琥珀", "stops": [[255, 250, 200], [255, 215, 90], [255, 135, 30], [255, 55, 0]]},
+    {"id": "emerald", "name": "翠绿", "stops": [[230, 255, 235], [90, 255, 165], [20, 220, 130], [0, 150, 160]]},
+    {"id": "white", "name": "纯白", "stops": [[255, 255, 255], [205, 225, 255]]},
+]
+CLOCK_STYLE_IDS = {s["id"] for s in CLOCK_STYLES}
+CLOCK_MODES = [
+    {"value": "off", "label": "关闭"},
+    {"value": "overlay", "label": "叠加"},
+    {"value": "fullscreen", "label": "纯时钟"},
+]
+CLOCK_MODE_VALUES = {m["value"] for m in CLOCK_MODES}
+CLOCK_POSITIONS = [
+    {"value": "tr", "label": "右上角"},
+    {"value": "tl", "label": "左上角"},
+    {"value": "br", "label": "右下角"},
+    {"value": "bl", "label": "左下角"},
+]
+CLOCK_POSITION_VALUES = {p["value"] for p in CLOCK_POSITIONS}
+
 DEFAULT_SETTINGS = {
     "effect": "bars",
     "palette": "rainbow",
     "resolution": DEFAULT_RESOLUTION,
+    "target_fps": DEFAULT_TARGET_FPS,
     "bands": 256,
     "scale": "log",
     "gain": 1.0,
@@ -223,6 +262,12 @@ DEFAULT_SETTINGS = {
     "topline": True,
     "show_refresh": True,
     "loop": True,
+    # Time display: overlay on the selected effect by default. The reference
+    # panel in the videos shows an HH:MM:SS clock top-right on the spectrum.
+    "clock_mode": "overlay",
+    "clock_style": "ice",
+    "clock_pos": "tr",
+    "clock_seconds": True,
 }
 
 
@@ -246,6 +291,8 @@ def build_palette(spec):
 PALETTE_SPECS = {d["id"]: d for d in PALETTE_DEFS}
 PALETTES = {d["id"]: build_palette(d) for d in PALETTE_DEFS}
 PALETTE_LISTS = {k: [tuple(int(v) for v in row) for row in arr] for k, arr in PALETTES.items()}
+CLOCK_PALETTES = {s["id"]: build_palette({"stops": s["stops"], "mode": "horizontal"})
+                  for s in CLOCK_STYLES}
 
 HEAT_STOPS = np.array([
     [0.00, 255, 255, 220],
@@ -281,8 +328,21 @@ def merge_settings(current, partial):
             pass
     if partial.get("resolution") in RESOLUTION_MAP:
         out["resolution"] = partial["resolution"]
+    if "target_fps" in partial:
+        try:
+            rate = int(partial["target_fps"])
+            if rate in TARGET_FPS_OPTIONS:
+                out["target_fps"] = float(rate)
+        except (TypeError, ValueError):
+            pass
     if partial.get("scale") in ("log", "lin"):
         out["scale"] = partial["scale"]
+    if partial.get("clock_mode") in CLOCK_MODE_VALUES:
+        out["clock_mode"] = partial["clock_mode"]
+    if partial.get("clock_style") in CLOCK_STYLE_IDS:
+        out["clock_style"] = partial["clock_style"]
+    if partial.get("clock_pos") in CLOCK_POSITION_VALUES:
+        out["clock_pos"] = partial["clock_pos"]
     for key, lo, hi in (("gain", 0.5, 2.0), ("trail", 0.0, 100.0), ("brightness", 20.0, 100.0)):
         if key in partial:
             try:
@@ -292,7 +352,8 @@ def merge_settings(current, partial):
     out["gain"] = round(out["gain"], 2)
     out["trail"] = round(out["trail"], 1)
     out["brightness"] = round(out["brightness"], 1)
-    for key in ("peaks", "wave_overlay", "particles", "topline", "show_refresh", "loop"):
+    for key in ("peaks", "wave_overlay", "particles", "topline", "show_refresh", "loop",
+                "clock_seconds"):
         if key in partial:
             out[key] = bool(partial[key])
     return out
@@ -335,14 +396,20 @@ def decode_audio_limited(path, sr=SR, max_seconds=MAX_SECONDS):
     return pcm
 
 
-def _normalise_bands(db, n_bands):
-    """Remove each band's static level, map 40 dB to 0..1, smooth, normalise."""
+def _normalise_bands(db, n_bands, fps=ANALYSIS_FPS):
+    """Remove each band's static level, map 40 dB to 0..1, smooth, normalise.
+
+    The old per-frame release coefficient (0.78) was tuned at 15 fps. Keep the
+    same release in real time when the analysis runs at 80 fps: a frame is
+    four times shorter, so the coefficient must be raised to 0.78 ** (15/80).
+    """
     ref = np.percentile(db, 95, axis=0)
     h = np.clip((db - ref[None, :] + 40.0) / 40.0, 0.0, 1.0)
     out = np.empty_like(h)
     prev = np.zeros(n_bands, dtype=np.float32)
+    decay = 0.78 ** (15.0 / max(float(fps), 1e-6))
     for i in range(h.shape[0]):
-        prev = np.maximum(h[i], prev * 0.78)
+        prev = np.maximum(h[i], prev * decay)
         out[i] = prev
     out = np.clip(out / max(float(np.percentile(out, 99.5)), 1e-6), 0.0, 1.0)
     return out.astype(np.float32)
@@ -387,8 +454,8 @@ def analyze_pcm(pcm, fps=FPS, n_bands=N_BANDS, width=ANALYSIS_WIDTH, sr=SR):
             vals_lin[lin_empty] = np.interp(lin_centers[lin_empty], freqs, mag)
         db_lin[i] = 20.0 * np.log10(vals_lin + 1e-7)
 
-    bands_log = _normalise_bands(db_log, n_bands)
-    bands_lin = _normalise_bands(db_lin, n_bands)
+    bands_log = _normalise_bands(db_log, n_bands, fps)
+    bands_lin = _normalise_bands(db_lin, n_bands, fps)
 
     waves = np.empty((n, width), dtype=np.float32)
     idx = np.linspace(0, win - 1, width).astype(int)
@@ -465,6 +532,56 @@ def send_packet(sock, data, dest):
                 continue
             raise
     return False
+
+
+def wait_until(deadline, stop_evt=None, spin=0.00015):
+    """Sleep against an absolute deadline, then spin the last stretch.
+
+    time.sleep on Windows overshoots a little; threading.Event.wait is much
+    worse (it rounds sub-16 ms timeouts up to the system tick), so this helper
+    deliberately never uses the event for the timing itself. It checks the
+    stop flag between sleep slices instead. Python's own sleep uses the
+    high-resolution Windows timer path. `spin` is how much of the tail to
+    busy-wait: 150 us is enough for packet spacing, while the frame boundary
+    uses a wider tail to absorb the OS's wake-up jitter and actually hold
+    60/80 fps.
+    """
+    while True:
+        rem = deadline - time.perf_counter()
+        if rem <= 0.0:
+            return
+        if stop_evt is not None and stop_evt.is_set():
+            return
+        if rem > spin:
+            # Long waits are sliced so shutdown stays responsive.
+            time.sleep(min(rem - spin, 0.05))
+        else:
+            while time.perf_counter() < deadline:
+                pass
+            return
+
+
+def send_frame_paced(sock, data, width, height, frame_id, dest, stop_evt):
+    """Send one RGB888 frame in small paced batches.
+
+    Returns (chunks, dropped). The stream loop waits for the frame period
+    itself; this function only enforces the card-safe inter-packet spacing.
+    """
+    n_chunks = (len(data) + BYTES_PER_CHUNK - 1) // BYTES_PER_CHUNK
+    dropped = 0
+    first = True
+    for start in range(0, n_chunks, PACKET_BATCH):
+        if not first:
+            if stop_evt.is_set():
+                break
+            wait_until(time.perf_counter() + PACKET_BATCH_GAP, stop_evt)
+        first = False
+        for k in range(start, min(start + PACKET_BATCH, n_chunks)):
+            chunk = data[k * BYTES_PER_CHUNK:(k + 1) * BYTES_PER_CHUNK]
+            hdr = struct.pack(HEADER_FMT, b"BM", frame_id, k, n_chunks, width, height)
+            if not send_packet(sock, hdr + chunk, dest):
+                dropped += 1
+    return n_chunks, dropped
 
 
 # --------------------------------------------------------------------------- MCI
@@ -648,6 +765,8 @@ class WallRenderer:
         self._palette_id = None
         self._palette_mode = "horizontal"
         self.clock = 0.0
+        self._clock_layouts = {}
+        self._clock_images = {}
         self.cyan = (0, 225, 255)
 
     def _clear(self):
@@ -794,6 +913,247 @@ class WallRenderer:
                                  min(self.H - 1, y0 + size - 1)], fill=(255, 255, 255))
                 else:
                     d.point((cx, y), fill=(255, 255, 255))
+
+    # ---- clock -------------------------------------------------------------
+
+    def _clock_layout(self, mode, show_seconds):
+        """Geometry for a 7-segment HH:MM[:SS] clock.
+
+        A full-screen clock uses almost all of the panel; the overlay clock is
+        deliberately small and lives in a corner (the reference's up-right
+        clock). Both sizes are derived from the panel dimensions so the same
+        style works at every selectable resolution.
+        """
+        key = (mode, show_seconds)
+        cached = self._clock_layouts.get(key)
+        if cached is not None:
+            return cached
+        if show_seconds:
+            n_digits, n_colons = 6, 2
+            aspect_digit, aspect_colon, aspect_gap = 0.36, 0.14, 0.05
+            pattern = "DD:DD:DD"
+        else:
+            n_digits, n_colons = 4, 1
+            aspect_digit, aspect_colon, aspect_gap = 0.55, 0.20, 0.06
+            pattern = "DD:DD"
+        if mode == "fullscreen":
+            avail_w = max(20, self.W - 4)
+            avail_h = max(16, self.H - 4)
+            start_h = max(8, avail_h)
+            edge = 2
+        else:
+            edge = max(2, int(round(min(self.W, self.H) * 0.035)))
+            avail_w = max(24, int(self.W * 0.58))
+            avail_h = max(12, int(self.H * 0.20))
+            start_h = max(8, avail_h)
+
+        def metrics(height):
+            dw = max(3, int(round(height * aspect_digit)))
+            cw = max(2, int(round(height * aspect_colon)))
+            gap = max(1, int(round(height * aspect_gap)))
+            thick = max(2, int(round(height * 0.11)))
+            glow = max(1, int(round(height * 0.04)))
+            pad = glow + max(1, int(round(height * 0.03)))
+            content_w = (n_digits * dw + n_colons * cw
+                         + (n_digits + n_colons - 1) * gap)
+            return {
+                "h": height, "dw": dw, "cw": cw, "gap": gap,
+                "thick": thick, "glow": glow, "pad": pad,
+                "content_w": content_w,
+                "box_w": content_w + 2 * pad,
+                "box_h": height + 2 * pad,
+            }
+
+        chosen = None
+        for height in range(start_h, 7, -1):
+            candidate = metrics(height)
+            if candidate["box_w"] <= avail_w and candidate["box_h"] <= avail_h:
+                chosen = candidate
+                break
+        if chosen is None:
+            chosen = metrics(8)
+        pad = chosen["pad"]
+        symbols = []
+        x = pad
+        slot = 0
+        for i, ch in enumerate(pattern):
+            if ch == "D":
+                width = chosen["dw"]
+                kind = "digit"
+                index = slot
+                slot += 1
+            else:
+                width = chosen["cw"]
+                kind = "colon"
+                index = None
+            symbols.append({"kind": kind, "x": x, "w": width, "slot": index})
+            x += width
+            if i != len(pattern) - 1:
+                x += chosen["gap"]
+        content_w = chosen["content_w"]
+        for symbol in symbols:
+            center = symbol["x"] + symbol["w"] * 0.5 - pad
+            symbol["frac"] = min(1.0, max(0.0, center / max(1, content_w)))
+        chosen["symbols"] = symbols
+        chosen["pattern"] = pattern
+        chosen["edge"] = edge
+        self._clock_layouts[key] = chosen
+        return chosen
+
+    @staticmethod
+    def _clock_text(show_seconds, now=None):
+        now = now or datetime.now()
+        return now.strftime("%H:%M:%S" if show_seconds else "%H:%M")
+
+    @staticmethod
+    def _lighten(color, amount=0.18):
+        return tuple(int(c + (255 - c) * amount) for c in color)
+
+    @staticmethod
+    def _draw_7seg_digit(draw, ch, x0, y0, w, h, thick, color, ss, draw_thick=None):
+        # Seven-segment masks. Coordinates are in final pixels; multiply by
+        # the supersample factor for anti-aliased rounding. `thick` defines
+        # the segment centre lines, while `draw_thick` is the pen width — the
+        # glow layers use the same geometry with a wider pen.
+        segs = {
+            "0": "ABCDEF", "1": "BC", "2": "ABGED", "3": "ABGCD",
+            "4": "FGBC", "5": "AFGCD", "6": "AFGECD", "7": "ABC",
+            "8": "ABCDEFG", "9": "ABCDFG",
+        }.get(ch, "")
+        dt = thick if draw_thick is None else draw_thick
+        ext = max(0.0, (dt - thick) * 0.5)
+
+        def S(v):
+            return int(round(v * ss))
+
+        def hbar(xa, xb, yc):
+            top = yc - dt * 0.5
+            draw.rounded_rectangle(
+                [S(xa), S(top), S(xb), S(top + dt)],
+                radius=max(1, S(dt * 0.36)), fill=color)
+
+        def vbar(xc, ya, yb):
+            left = xc - dt * 0.5
+            draw.rounded_rectangle(
+                [S(left), S(ya), S(left + dt), S(yb)],
+                radius=max(1, S(dt * 0.36)), fill=color)
+
+        gap = thick * 0.70
+        hx0 = x0 + gap - ext
+        hx1 = x0 + w - gap + ext
+        if "A" in segs:
+            hbar(hx0, hx1, y0 + thick * 0.5)
+        if "G" in segs:
+            hbar(hx0, hx1, y0 + h * 0.5)
+        if "D" in segs:
+            hbar(hx0, hx1, y0 + h - thick * 0.5)
+        if "F" in segs:
+            vbar(x0 + thick * 0.5, y0 + gap - ext, y0 + h * 0.5 - gap + ext)
+        if "E" in segs:
+            vbar(x0 + thick * 0.5, y0 + h * 0.5 + gap - ext, y0 + h - gap + ext)
+        if "B" in segs:
+            vbar(x0 + w - thick * 0.5, y0 + gap - ext, y0 + h * 0.5 - gap + ext)
+        if "C" in segs:
+            vbar(x0 + w - thick * 0.5, y0 + h * 0.5 + gap - ext, y0 + h - gap + ext)
+
+    @staticmethod
+    def _draw_clock_colon(draw, x0, y0, w, h, thick, color, ss, draw_thick=None):
+        def S(v):
+            return int(round(v * ss))
+        dt = thick if draw_thick is None else draw_thick
+        dot = max(2.0, thick * 0.9) + (dt - thick)
+        cx = x0 + w / 2.0
+        for cy in (y0 + h * 0.33, y0 + h * 0.67):
+            draw.rounded_rectangle(
+                [S(cx - dot / 2.0), S(cy - dot / 2.0),
+                 S(cx + dot / 2.0), S(cy + dot / 2.0)],
+                radius=max(1, S(dot * 0.36)), fill=color)
+
+    def _clock_layers(self, mode, style_id, show_seconds, now=None):
+        layout = self._clock_layout(mode, show_seconds)
+        text = self._clock_text(show_seconds, now)
+        pal = CLOCK_PALETTES[style_id]
+        ss = 2
+        bw, bh = layout["box_w"], layout["box_h"]
+        colors = []
+        for symbol in layout["symbols"]:
+            idx = min(255, max(0, int(round(symbol["frac"] * 255))))
+            colors.append(tuple(int(v) for v in pal[idx]))
+        core_colors = [self._lighten(c, 0.18) for c in colors]
+        glow = layout["glow"]
+        base_thick = layout["thick"]
+        thicknesses = (base_thick + 2 * glow, base_thick + glow, base_thick)
+        alphas = (46, 90, 255)
+        layers = []
+        if mode == "overlay":
+            # A dark halo behind the clock keeps the time readable when a
+            # bright bar, curve, or waveform passes underneath it. On black
+            # areas it is invisible, so the clock still reads as free-standing.
+            shadow_thick = base_thick + 2 * glow + 2
+            layer = Image.new("RGBA", (bw * ss, bh * ss), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(layer)
+            y0 = layout["pad"]
+            c = (0, 0, 0, 175)
+            for symbol, ch in zip(layout["symbols"], text):
+                if symbol["kind"] == "digit":
+                    self._draw_7seg_digit(
+                        draw, ch, symbol["x"], y0, symbol["w"], layout["h"],
+                        base_thick, c, ss, draw_thick=shadow_thick)
+                else:
+                    self._draw_clock_colon(
+                        draw, symbol["x"], y0, symbol["w"], layout["h"],
+                        base_thick, c, ss, draw_thick=shadow_thick)
+            layers.append(layer.resize((bw, bh), Image.Resampling.LANCZOS))
+        for thick, alpha in zip(thicknesses, alphas):
+            layer = Image.new("RGBA", (bw * ss, bh * ss), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(layer)
+            y0 = layout["pad"]
+            layer_colors = core_colors if alpha == 255 else colors
+            for symbol, color, ch in zip(layout["symbols"], layer_colors, text):
+                c = (color[0], color[1], color[2], alpha)
+                if symbol["kind"] == "digit":
+                    self._draw_7seg_digit(
+                        draw, ch, symbol["x"], y0, symbol["w"], layout["h"],
+                        base_thick, c, ss, draw_thick=thick)
+                else:
+                    self._draw_clock_colon(
+                        draw, symbol["x"], y0, symbol["w"], layout["h"],
+                        base_thick, c, ss, draw_thick=thick)
+            layers.append(layer.resize((bw, bh), Image.Resampling.LANCZOS))
+        out = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
+        for layer in layers:
+            out.alpha_composite(layer)
+        return out, layout, text
+
+    def _clock_image(self, mode, style_id, show_seconds, now=None):
+        text = self._clock_text(show_seconds, now)
+        key = (mode, style_id, bool(show_seconds))
+        cached = self._clock_images.get(key)
+        if cached is not None and cached[0] == text:
+            return cached[1], cached[2]
+        image, layout, _ = self._clock_layers(mode, style_id, show_seconds, now)
+        self._clock_images[key] = (text, image, layout)
+        return image, layout
+
+    def _clock_origin(self, mode, layout, settings):
+        if mode == "fullscreen":
+            return ((self.W - layout["box_w"]) // 2,
+                    (self.H - layout["box_h"]) // 2)
+        edge = layout["edge"]
+        pos = settings.get("clock_pos", "tr")
+        x = self.W - layout["box_w"] - edge if "r" in pos else edge
+        y = self.H - layout["box_h"] - edge if "b" in pos else edge
+        return max(0, x), max(0, y)
+
+    def _draw_clock(self, img, mode, settings, now=None):
+        style_id = settings.get("clock_style", "ice")
+        if style_id not in CLOCK_STYLE_IDS:
+            style_id = "ice"
+        show_seconds = bool(settings.get("clock_seconds", True))
+        clock_img, layout = self._clock_image(mode, style_id, show_seconds, now)
+        x, y = self._clock_origin(mode, layout, settings)
+        img.paste(clock_img, (x, y), clock_img)
+        return layout
 
     def _text(self, d, text, x, y, color, scale=2):
         cx = x
@@ -1157,7 +1517,10 @@ class WallRenderer:
 
     def render(self, bands, wave, settings, text="", active=True, dt=1.0 / 15.0):
         effect = settings.get("effect", "bars")
-        key = (effect, int(settings.get("bands", 256)), settings.get("scale", "log"))
+        clock_mode = settings.get("clock_mode", "off")
+        now = datetime.now()
+        key = (effect, int(settings.get("bands", 256)),
+               settings.get("scale", "log"), clock_mode)
         if key != self._key:
             self._clear()
             self._key = key
@@ -1165,57 +1528,65 @@ class WallRenderer:
             self.clock += dt
 
         W, H = self.W, self.H
-        h256 = np.clip(np.asarray(bands, dtype=np.float32) * float(settings.get("gain", 1.0)), 0.0, 1.0)
-        release = 1.0 - 0.6 * (float(settings.get("trail", 0.0)) / 100.0)
-        if release < 0.999:
-            if active:
-                if self.smooth_prev.shape != h256.shape:
-                    self.smooth_prev = np.zeros_like(h256)
-                self.smooth_prev = np.maximum(h256, self.smooth_prev * release)
-            elif self.smooth_prev.shape != h256.shape or not self.smooth_prev.any():
-                pass
-            if self.smooth_prev.shape == h256.shape and self.smooth_prev.any():
-                h256 = self.smooth_prev
-        elif active:
-            self.smooth_prev = h256.copy()
-
-        if effect == "wave":
-            lvl = min(1.0, float(np.mean(np.abs(wave))) * 2.0)
-        else:
-            k = max(2, len(h256) // 32)
-            lvl = float(np.mean(np.sort(h256)[-k:]))
-
-        pal, pal_spec = self._frame_palette(settings.get("palette", "rainbow"))
-        self._palette_id = pal_spec["id"]
-        self._palette_mode = pal_spec.get("mode", "horizontal")
         img = Image.new("RGB", (W, H), (0, 0, 0))
         d = ImageDraw.Draw(img)
-        if effect == "bars":
-            self._draw_bars_effect(img, d, h256, wave, settings, active, dt, pal)
-        elif effect in BAR_MODES:
-            cfg = BAR_MODES[effect]
-            self._draw_bar_mode(img, d, h256, wave, settings, active, dt, pal,
-                                cfg["style"], cfg["mirror"], cfg["float"])
-        elif effect in ("short_dots", "long_dots"):
-            self._draw_dot_mode(img, d, h256, wave, settings, active, dt, pal,
-                                long_dots=(effect == "long_dots"))
-        elif effect == "mirror":
-            self._draw_mirror_effect(img, d, h256, wave, settings, active, dt, pal)
-        elif effect == "dots":
-            self._draw_dots_effect(img, d, h256, wave, settings, active, dt, pal)
-        elif effect == "blocks":
-            self._draw_blocks_effect(img, d, h256, wave, settings, active, dt, pal)
-        elif effect == "wave":
-            self._draw_wave_effect(img, d, h256, wave, settings, active, dt, pal)
-        elif effect == "fire":
-            self._draw_fire_effect(img, d, h256, wave, settings, active, dt, pal)
+        if clock_mode == "fullscreen":
+            self._draw_clock(img, "fullscreen", settings, now)
         else:
-            self._draw_curve_effect(img, d, h256, wave, settings, active, dt, pal)
+            h256 = np.clip(np.asarray(bands, dtype=np.float32) * float(settings.get("gain", 1.0)), 0.0, 1.0)
+            release = 1.0 - 0.6 * (float(settings.get("trail", 0.0)) / 100.0)
+            if release < 0.999:
+                if active:
+                    if self.smooth_prev.shape != h256.shape:
+                        self.smooth_prev = np.zeros_like(h256)
+                    self.smooth_prev = np.maximum(h256, self.smooth_prev * release)
+                elif self.smooth_prev.shape != h256.shape or not self.smooth_prev.any():
+                    pass
+                if self.smooth_prev.shape == h256.shape and self.smooth_prev.any():
+                    h256 = self.smooth_prev
+            elif active:
+                self.smooth_prev = h256.copy()
 
-        if settings.get("topline", True):
-            self._topline(d, pal, lvl)
+            if effect == "wave":
+                lvl = min(1.0, float(np.mean(np.abs(wave))) * 2.0)
+            else:
+                k = max(2, len(h256) // 32)
+                lvl = float(np.mean(np.sort(h256)[-k:]))
+
+            pal, pal_spec = self._frame_palette(settings.get("palette", "rainbow"))
+            self._palette_id = pal_spec["id"]
+            self._palette_mode = pal_spec.get("mode", "horizontal")
+            if effect == "bars":
+                self._draw_bars_effect(img, d, h256, wave, settings, active, dt, pal)
+            elif effect in BAR_MODES:
+                cfg = BAR_MODES[effect]
+                self._draw_bar_mode(img, d, h256, wave, settings, active, dt, pal,
+                                    cfg["style"], cfg["mirror"], cfg["float"])
+            elif effect in ("short_dots", "long_dots"):
+                self._draw_dot_mode(img, d, h256, wave, settings, active, dt, pal,
+                                    long_dots=(effect == "long_dots"))
+            elif effect == "mirror":
+                self._draw_mirror_effect(img, d, h256, wave, settings, active, dt, pal)
+            elif effect == "dots":
+                self._draw_dots_effect(img, d, h256, wave, settings, active, dt, pal)
+            elif effect == "blocks":
+                self._draw_blocks_effect(img, d, h256, wave, settings, active, dt, pal)
+            elif effect == "wave":
+                self._draw_wave_effect(img, d, h256, wave, settings, active, dt, pal)
+            elif effect == "fire":
+                self._draw_fire_effect(img, d, h256, wave, settings, active, dt, pal)
+            else:
+                self._draw_curve_effect(img, d, h256, wave, settings, active, dt, pal)
+
+            if settings.get("topline", True):
+                self._topline(d, pal, lvl)
+
         if text:
             self._text(d, text, 2, 2, self.cyan, 2)
+        if clock_mode == "overlay":
+            # Drawn after the spectrum (and the debug refresh number) so the
+            # time stays readable even when bars or a waveform cross it.
+            self._draw_clock(img, "overlay", settings, now)
 
         raw = img.tobytes()
         b = int(settings.get("brightness", 100.0))
@@ -1574,6 +1945,35 @@ class App:
             return "---"
         return str(int(round(hz)))
 
+    @staticmethod
+    def _analysis_frame(analysis, pos_ms, width, scale):
+        """Interpolated bands/wave at the current audio position.
+
+        Analysis is solved at 80 fps, while the stream target is 30/60/80.
+        Linear interpolation between neighbouring analysis frames smooths the
+        quantised MCI millisecond clock and keeps motion continuous even when
+        the target is below 80. The previous code picked one 15 fps frame and
+        held it, which is a large part of why the old stream looked steppy.
+        """
+        frames = len(analysis["waves"])
+        afps = float(analysis.get("fps", ANALYSIS_FPS))
+        fpos = max(0.0, float(pos_ms)) / 1000.0 * afps
+        n0 = int(fpos)
+        frac = fpos - n0
+        i0 = n0 % frames
+        i1 = (i0 + 1) % frames
+        key = "bands_log" if scale == "log" else "bands_lin"
+        bands0 = analysis[key][i0]
+        waves0 = analysis["waves"][i0]
+        if frac <= 1e-6:
+            bands = bands0
+            wave = waves0
+        else:
+            bands = bands0 * (1.0 - frac) + analysis[key][i1] * frac
+            wave = waves0 * (1.0 - frac) + analysis["waves"][i1] * frac
+        return (np.asarray(bands, dtype=np.float32),
+                resample_wave(wave, width))
+
     def _stream_loop(self):
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
@@ -1582,11 +1982,11 @@ class App:
             pass
         dest = (self.board_host, self.pixel_port)
         frame_id = int(time.time()) & 0xFFFF
-        fps_t0 = time.monotonic()
+        fps_t0 = time.perf_counter()
         fps_count = 0
         last_t = None
         while not self.stop_evt.is_set():
-            now = time.monotonic()
+            now = time.perf_counter()
             try:
                 with self.lock:
                     analysis = self.analysis
@@ -1602,7 +2002,7 @@ class App:
                 if analysis is None:
                     bands = np.zeros(N_BANDS, dtype=np.float32)
                     active = False
-                    target = 2.0
+                    target = 10.0 if settings.get("clock_mode", "off") != "off" else 2.0
                 else:
                     if playing:
                         pos = self.player.position_ms()
@@ -1625,37 +2025,35 @@ class App:
                     else:
                         with self.lock:
                             pos = self.position_ms
-                    frames = len(analysis["waves"])
-                    idx = int((pos / 1000.0) * FPS) % frames
-                    key = "bands_log" if settings.get("scale", "log") == "log" else "bands_lin"
-                    bands = analysis[key][idx]
-                    wave = resample_wave(analysis["waves"][idx], width)
+                    bands, wave = self._analysis_frame(
+                        analysis, pos, width, settings.get("scale", "log"))
                     active = playing
-                    target = FPS if playing else 4.0
+                    if playing:
+                        target = float(settings.get("target_fps", DEFAULT_TARGET_FPS))
+                    else:
+                        # A visible clock still needs to tick while the music
+                        # is paused; the effect itself is static then.
+                        target = 10.0 if settings.get("clock_mode", "off") != "off" else 4.0
                 dt = (now - last_t) if last_t is not None else (1.0 / FPS)
                 last_t = now
                 data = renderer.render(bands, wave, settings, text=text, active=active,
                                        dt=max(0.001, min(0.2, dt)))
-                n_chunks = (width * height * 3 + BYTES_PER_CHUNK - 1) // BYTES_PER_CHUNK
-                chunk_delay = (0.82 / target) / n_chunks
-                for k in range(n_chunks):
-                    chunk = data[k * BYTES_PER_CHUNK:(k + 1) * BYTES_PER_CHUNK]
-                    hdr = struct.pack(HEADER_FMT, b"BM", frame_id, k, n_chunks, width, height)
-                    if not send_packet(sock, hdr + chunk, dest):
-                        print("warn: dropped a chunk after retries", file=sys.stderr, flush=True)
-                    if k < n_chunks - 1:
-                        time.sleep(chunk_delay)
+                _, dropped = send_frame_paced(
+                    sock, data, width, height, frame_id, dest, self.stop_evt)
+                if dropped:
+                    print(f"warn: dropped {dropped} chunk(s) after retries",
+                          file=sys.stderr, flush=True)
                 frame_id = (frame_id + 1) & 0xFFFF
                 fps_count += 1
-                now2 = time.monotonic()
+                now2 = time.perf_counter()
                 if now2 - fps_t0 >= 1.0:
                     with self.lock:
                         self.stream_fps = fps_count / (now2 - fps_t0)
                     fps_t0 = now2
                     fps_count = 0
-                rem = (1.0 / target) - (time.monotonic() - now)
-                if rem > 0:
-                    self.stop_evt.wait(rem)
+                # Absolute frame deadline: keep the target exactly, and never
+                # repay a late frame with a burst.
+                wait_until(now + 1.0 / target, self.stop_evt, spin=0.0010)
             except Exception as e:
                 print("stream error:", repr(e), file=sys.stderr, flush=True)
                 traceback.print_exc()
@@ -1682,16 +2080,36 @@ class App:
             bands = np.zeros(N_BANDS, dtype=np.float32)
             wave = np.zeros(width, dtype=np.float32)
         else:
-            frames = len(analysis["waves"])
-            idx = int((pos / 1000.0) * FPS) % frames
-            key = "bands_log" if settings.get("scale", "log") == "log" else "bands_lin"
-            bands = analysis[key][idx]
-            wave = resample_wave(analysis["waves"][idx], width)
+            bands, wave = self._analysis_frame(
+                analysis, pos, width, settings.get("scale", "log"))
         s = dict(settings)
         s["effect"] = effect
+        # These cards preview the effect itself. The live overlay/full-screen
+        # clock has its own row of preview tiles below the player.
+        s["clock_mode"] = "off"
         r = WallRenderer(width, height)
         text = self._refresh_text(s, hz, online)
-        data = r.render(bands, wave, s, text=text, active=True, dt=1.0 / FPS)
+        data = r.render(bands, wave, s, text=text, active=True, dt=1.0 / ANALYSIS_FPS)
+        img = Image.frombytes("RGB", (width, height), data)
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+        return buf.getvalue()
+
+    def clock_thumbnail_png(self, style):
+        if style not in CLOCK_STYLE_IDS:
+            return None
+        with self.lock:
+            settings = dict(self.settings)
+            width = self.width
+            height = self.height
+        s = dict(settings)
+        s.update(clock_mode="fullscreen", clock_style=style,
+                 show_refresh=False, brightness=100.0)
+        r = WallRenderer(width, height)
+        bands = np.zeros(N_BANDS, dtype=np.float32)
+        wave = np.zeros(width, dtype=np.float32)
+        data = r.render(bands, wave, s, text="", active=False,
+                        dt=1.0 / ANALYSIS_FPS)
         img = Image.frombytes("RGB", (width, height), data)
         buf = io.BytesIO()
         img.save(buf, "PNG")
@@ -1707,6 +2125,10 @@ class App:
                 "effects": EFFECTS,
                 "effect_groups": EFFECT_GROUPS,
                 "palettes": PALETTE_DEFS,
+                "clock_styles": CLOCK_STYLES,
+                "clock_modes": CLOCK_MODES,
+                "clock_positions": CLOCK_POSITIONS,
+                "target_fps_options": TARGET_FPS_OPTIONS,
                 "tracks": list(self._tracks),
                 "track": self.track_name,
                 "pending_track": self.pending_track,
@@ -1814,6 +2236,15 @@ class Handler(BaseHTTPRequestHandler):
                 png = self.app.thumbnail_png(effect)
                 if png is None:
                     self._json({"ok": False, "error": "unknown effect"}, 404)
+                else:
+                    self._send(200, png, "image/png")
+                return
+            if path == "/api/clock_thumb":
+                qs = urllib.parse.parse_qs(parsed.query)
+                style = (qs.get("style") or [""])[0]
+                png = self.app.clock_thumbnail_png(style)
+                if png is None:
+                    self._json({"ok": False, "error": "unknown clock style"}, 404)
                 else:
                     self._send(200, png, "image/png")
                 return

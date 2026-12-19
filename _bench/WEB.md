@@ -34,6 +34,21 @@ python E:\Project\ledwall\_bench\wall_web.py
   切歌时会自动分析（FFT 频谱 + 波形）并从 0 开始播放，默认循环。
 - **播放控制**：播放/暂停、从头播放、拖动进度条跳转、循环开关。音频通过 Windows MCI
   从电脑默认输出设备播放，画面按音频播放位置逐帧对齐。
+- **高帧率推流**：参数卡片可选 `30 / 60 / 80 fps`，默认 **80 fps**。音频分析固定按
+  80 fps 求解，渲染用相邻分析帧线性插值，平滑 MCI 毫秒位置的量化；发送端每帧 2 包一批、
+  批间隔目标 400 µs（Windows 实测 31 包约 9.5 ms，约 3.2k pkt/s 的发送段），整帧平均在
+  80 fps 时约 2480 pkt/s，低于板卡约 5000 pkt/s 的安全上限。175×86 全彩一帧 31 个包；
+  面板扫描刷新约 80.8 Hz，是当前屏幕的最终上限。本机实测约 77–80 fps，板卡
+  `c_dropped=0 / dma_stalls=0 / underruns=0`。项目 README 里 128×128 的 147 fps 是
+  包速率上限的估算；在本屏真正先到顶的是 80.8 Hz 的扫描刷新，所以 80 已经接近上限。
+  之前停在 15 fps 是桌面控制台的发送节奏设置，不是板卡或网络的上限；若主机负载高
+  可在页面降到 60/30。
+- **时间显示**：左侧新增卡片，显示方式 `关闭 / 叠加 / 纯时钟`，默认叠加显示；时间取
+  运行 `wall_web.py` 的本机时钟。支持 6 种七段数码管样式：冰蓝、七彩霓虹、霓虹粉、琥珀、
+  翠绿、纯白；可切换 `显示秒`（`HH:MM:SS` / `HH:MM`）、叠加位置（右上 / 左上 / 右下 / 左下）。
+  叠加时钟带暗色柔影，亮柱或白色波形经过时仍可读；纯时钟模式铺满整屏，黑底 + 发光
+  数码管显示。样式卡片自带当前时间预览，效果卡片缩略图保持纯效果、不混入时钟。
+  不需要联网对时。
 - **29 种律动效果**，页面上按分组筛选（切换即时生效，卡片自带当前音频缩略预览）：
   - 频谱柱 12：经典频谱柱，以及最细条 / 次细条 / 次细间隔 / 粗条间隔 × 浮点下落 / 无浮点，
     另有最细条上溢浮点、粗条间隔上溢浮点、粗条间隔顶起消失。
@@ -55,7 +70,8 @@ python E:\Project\ledwall\_bench\wall_web.py
 - **实时参数**：频谱柱数量 64/128/256、频率刻度 对数/线性、灵敏度、拖尾、亮度、
   峰值点、波形叠加、星点粒子、顶部彩条、左上刷新率显示。
 - **状态**：板卡在线状态、实时扫描刷新率（`/api/status` 每秒采样）、推流 fps。
-- **左上角数字**：面板画面左上角实时显示板卡扫描刷新率（当前 175×86 / 1/43 扫约 81 Hz）。
+- **左上角数字**：面板画面左上角实时显示板卡扫描刷新率（当前 175×86 / 1/43 扫约 81 Hz）；
+  不希望出现在画面里时可在参数里关闭「左上刷新率」。
 
 ## 文件与持久化
 
@@ -63,7 +79,7 @@ python E:\Project\ledwall\_bench\wall_web.py
 |---|---|
 | `_bench/wall_web.py` | 页面服务 + 音频分析 + 效果渲染 + UDP 推流 + MCI 播放 |
 | `_bench/web/index.html` | 单页前端（无外部依赖） |
-| `_bench/check_effects.py` | 全部效果 × 配色 × 分辨率的渲染冒烟测试 |
+| `_bench/check_effects.py` | 全部效果 × 配色 × 分辨率、以及时钟样式/模式/位置的渲染冒烟测试 |
 | `_bench/music/` | 音乐库；首次启动会把项目根目录的音频复制进来 |
 | `_bench/out/web_state.json` | 上次的设置与曲目，重启后自动恢复 |
 | `_bench/out/spectrum_playback.wav` | 当前曲目给 MCI 播放的循环 WAV（自动生成） |
@@ -73,16 +89,20 @@ python E:\Project\ledwall\_bench\wall_web.py
 ## HTTP API（页面内部使用）
 
 - `GET /api/state`：完整状态（设置、曲库、播放位置、刷新率、fps 等）；`effects` 中每项带
-  `group`，`effect_groups` 为效果分组列表，`palettes` 中每项带 `mode`（采样方向/方式）
+  `group`，`effect_groups` 为效果分组列表，`palettes` 中每项带 `mode`（采样方向/方式）；
+  `clock_styles`、`clock_modes`、`clock_positions`、`target_fps_options` 提供页面选项
 - `POST /api/track {"name"}`：选择曲目
 - `POST /api/settings {...}`：修改任意设置（`effect`、`palette`、`bands`、`scale`、
-  `gain`、`trail`、`brightness`、开关项、`loop`）
+  `gain`、`trail`、`brightness`、开关项、`loop`、`target_fps`、`clock_mode`、
+  `clock_style`、`clock_pos`、`clock_seconds`）
 - `POST /api/play {"action":"toggle|play|pause"}`
 - `POST /api/seek {"ms"}`
 - `POST /api/restart`
 - `POST /api/upload?name=<文件名>`：请求体为原始文件字节
 - `POST /api/refresh`
 - `GET /api/thumb?effect=<id>`：该效果在当前音频帧、当前输出分辨率的 PNG 预览
+  （纯效果，不带时钟叠加）
+- `GET /api/clock_thumb?style=<id>`：该时钟样式的当前时间全屏 PNG 预览
 
 ## 渲染冒烟测试
 
@@ -90,8 +110,9 @@ python E:\Project\ledwall\_bench\wall_web.py
 python E:\Project\ledwall\_bench\check_effects.py
 ```
 
-会合成一段频谱和波形，遍历全部 `29 效果 × 23 配色 × 8 分辨率`（共 5336 组），
-每组渲染活动/暂停状态；任何一组抛出异常都会以非零退出码结束。
+会合成一段频谱和波形，遍历全部 `29 效果 × 23 配色 × 8 分辨率`（5336 组），
+再遍历 6 种时钟样式 × 2 种显示模式 × 有秒/无秒 × 各叠加位置 × 8 分辨率（480 组），
+另外检查跨午夜。任何一组抛出异常都会以非零退出码结束。
 
 ## 说明
 
